@@ -4,6 +4,12 @@ outline: deep
 
 # Marten
 
+> [!IMPORTANT]
+> in version 3.x of laters we reference Marten 9.x which required us to implement 
+> a new way to achieve the ID's, this is a workaround, and will be address when a public api
+> is established (ensure you test how ids are created on startup, the workaround we have in place
+> modifies the IDocumentStore on startup)
+
 `Postgres` is supported out of the box with `Marten`, we have written a provider to make it work with `Laters`
 
 ## Configuration
