@@ -1,10 +1,16 @@
 # PostgreSQL Notifications
 
-`Laters.Data.Postgres.Notification` reduces the delay between inserting a job and the leader discovering it. It uses PostgreSQL `LISTEN`/`NOTIFY` in addition to the existing database polling loop. Polling remains enabled as the fallback when notifications are unavailable.
+`Laters.Data.Postgres.Notification` uses PostgreSQL `LISTEN`/`NOTIFY` to wake the leader when a job is inserted. Database polling remains enabled as a fallback.
 
 ## Configuration
 
-Install the notification package alongside either the Marten or Entity Framework Core storage package, then add it to the Laters setup:
+Install the package alongside the Marten or Entity Framework Core storage provider:
+
+```sh
+dotnet add package Laters.Data.Postgres.Notification
+```
+
+Register notifications and provide the PostgreSQL connection string:
 
 ```csharp
 using Laters.Data.Postgres.Notification;
@@ -20,22 +26,22 @@ builder.WebHost.ConfigureLaters((context, setup) =>
 });
 ```
 
-The service creates a dedicated Npgsql connection and applies a 30-second keepalive when the connection string does not already specify one. Configure `KeepAliveSeconds` to change that default.
+The listener uses a dedicated Npgsql connection. If the connection string does not specify a keepalive interval, it uses `KeepAliveSeconds`, which defaults to 30 seconds.
 
-Worker-only instances do not register the listener because they do not run the candidate population queue. On leader/worker hosts, only the elected leader opens the `LISTEN` connection; other instances wait until they become leader, and the listener disconnects when leadership is lost.
+`Roles.Worker` instances do not register the listener. With `Roles.All`, only the elected leader listens; the connection closes when leadership is lost. A `Roles.Leader` instance always listens.
 
 ## Database Objects
 
-By default, startup ensures a trigger function and row-level `AFTER INSERT` trigger exist on the mapped Job table. Marten aliases and per-document schemas, and Entity Framework table/schema mappings, are resolved from their respective storage metadata.
+By default, the listener creates a trigger function and an `AFTER INSERT` trigger on the mapped Job table. It uses the table and schema configured by the storage provider.
 
-The database role needs permission to create functions and triggers in the Job table schema. When these objects are provisioned by migrations or infrastructure instead, disable application provisioning:
+The database role must be able to create functions in the schema and triggers on the Job table. To provision these objects through migrations or infrastructure instead, disable automatic creation:
 
 ```csharp
 notification.EnsureDatabaseObjects = false;
 ```
 
-With provisioning disabled, create a trigger that sends an empty payload to the `laters_job_inserted` channel for each inserted row. PostgreSQL coalesces duplicate channel/payload notifications within a transaction, so batch inserts still produce one delivered notification.
+The externally managed trigger must notify the `laters_job_inserted` channel after rows are inserted.
 
 ## Failure Behavior
 
-Connection failures use bounded exponential retries controlled by `InitialRetryDelaySeconds` and `MaxRetryDelaySeconds`. A missing Job table is checked quietly while startup migrations or Marten create it. Any notification outage only affects wake-up latency; normal polling continues.
+If the table is not ready or the connection fails, the listener retries. Configure the retry range with `InitialRetryDelaySeconds` and `MaxRetryDelaySeconds`. Notification failures only increase wake-up latency because polling continues normally.
