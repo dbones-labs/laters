@@ -30,6 +30,7 @@ public class DefaultTestServer : IDisposable
     readonly TestData _data;
    
     Action<IServiceCollection>? _configureServices;
+    Action<StoreOptions>? _configureMarten;
     Action<WebHostBuilderContext, Setup> _defaultConfigureLaters;
     Action<WebHostBuilderContext, Setup> _configureLaters;
     Action<IApplicationBuilder>? _minimalApiConfigure;
@@ -74,6 +75,7 @@ public class DefaultTestServer : IDisposable
 
     public HttpClient Client { get; private set; }
     public int Port { get; init; }
+    public string ConnectionString { get; private set; } = null!;
 
     public int TestNumber { get; init; }
 
@@ -98,6 +100,12 @@ public class DefaultTestServer : IDisposable
         var schedule = scope.ServiceProvider.GetRequiredService<IAdvancedSchedule>();
         await action(schedule);
         await documentSession.SaveChangesAsync();
+    }
+
+    public async Task InScope(Func<IServiceProvider, Task> action)
+    {
+        await using var scope = _server.Services.CreateAsyncScope();
+        await action(scope.ServiceProvider);
     }
 
 
@@ -147,8 +155,8 @@ public class DefaultTestServer : IDisposable
             }
             Console.WriteLine($"PG_HOST: {pgHost}");
 
-            var connectionString = $"host={pgHost};database=laters;password=ABC123!!;username=application";
-            config.Connection(connectionString);
+            ConnectionString = $"host={pgHost};database=laters;password=ABC123!!;username=application";
+            config.Connection(ConnectionString);
 
             config.AutoCreateSchemaObjects = AutoCreate.All;
 
@@ -163,10 +171,11 @@ public class DefaultTestServer : IDisposable
             config.Schema.Include<LatersRegistry>();
 
             config.DatabaseSchemaName = "thisisatest";
+            _configureMarten?.Invoke(config);
 
             config.CreateDatabasesForTenants(tenant =>
             {
-                tenant.MaintenanceDatabase(connectionString);
+                tenant.MaintenanceDatabase(ConnectionString);
                 tenant
                     .ForTenant()
                     .CheckAgainstPgDatabase()
@@ -246,6 +255,11 @@ public class DefaultTestServer : IDisposable
     public void OverrideServices(Action<IServiceCollection> configure)
     {
         _configureServices = configure;
+    }
+
+    public void ConfigureMarten(Action<StoreOptions> configure)
+    {
+        _configureMarten = configure;
     }
 
     public void OverrideBuilder(Action<IApplicationBuilder> configure)

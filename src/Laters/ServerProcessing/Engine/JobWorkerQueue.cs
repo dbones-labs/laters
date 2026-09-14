@@ -37,6 +37,7 @@ public class JobWorkerQueue : IDisposable
     /// <param name="configuration"></param>
     /// <param name="workerClient"></param>
     /// <param name="telemetry"></param>
+    /// <param name="populateTrigger"></param>
     /// <param name="logger"></param>
     public JobWorkerQueue(
         LeaderContext leaderContext,
@@ -45,6 +46,7 @@ public class JobWorkerQueue : IDisposable
         LatersConfiguration configuration,
         IWorkerClient workerClient,
         Traces telemetry,
+        CandidatePopulateTrigger populateTrigger,
         ILogger<JobWorkerQueue> logger)
     {
         _leaderContext = leaderContext;
@@ -54,8 +56,7 @@ public class JobWorkerQueue : IDisposable
         _workerClient = workerClient;
         _telemetry = telemetry;
         _logger = logger;
-
-        _populateTrigger = new CandidatePopulateTrigger(TimeSpan.FromSeconds(_configuration.CheckDatabaseInSeconds), logger);
+        _populateTrigger = populateTrigger;
 
         _populateLambda =
             new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger);

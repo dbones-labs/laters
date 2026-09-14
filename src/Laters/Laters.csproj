@@ -44,6 +44,11 @@
       </None>
     </ItemGroup>
 
+    <ItemGroup>
+      <InternalsVisibleTo Include="Laters.Data.Postgres.Notification" />
+      <InternalsVisibleTo Include="Laters.Tests" />
+    </ItemGroup>
+
 
 
 

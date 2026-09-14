@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicTodoList", "EpicTodoLis
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Laters.Data.EntityFrameworkCore", "Laters.Data.EntityFrameworkCore\Laters.Data.EntityFrameworkCore.csproj", "{42A314B6-2102-40BA-94B4-2B95BF8B6794}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Laters.Data.Postgres.Notification", "Laters.Data.Postgres.Notification\Laters.Data.Postgres.Notification.csproj", "{AAEFB7C4-597C-4F3E-92B2-C04C5EB364B7}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -36,5 +38,9 @@ Global
 		{42A314B6-2102-40BA-94B4-2B95BF8B6794}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{42A314B6-2102-40BA-94B4-2B95BF8B6794}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{42A314B6-2102-40BA-94B4-2B95BF8B6794}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AAEFB7C4-597C-4F3E-92B2-C04C5EB364B7}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AAEFB7C4-597C-4F3E-92B2-C04C5EB364B7}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AAEFB7C4-597C-4F3E-92B2-C04C5EB364B7}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AAEFB7C4-597C-4F3E-92B2-C04C5EB364B7}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

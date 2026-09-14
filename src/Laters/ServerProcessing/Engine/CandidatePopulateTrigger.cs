@@ -8,37 +8,66 @@ using Triggers;
 public class CandidatePopulateTrigger : ITrigger
 {
     readonly ILogger _logger;
+    readonly TimeSpan _waitTime;
     volatile FetchStrategy _fetchStrategy;
     volatile bool _firstRun = true;
-    readonly TimeTrigger _internalTimeoutTrigger;
     readonly TimeTrigger _firstWaitTrigger;
-    readonly ManualTrigger _manualTrigger = new ();
+    readonly object _notificationLock = new();
+    TaskCompletionSource _notification = CreateNotification();
 
     public CandidatePopulateTrigger(TimeSpan waitTime, ILogger logger)
     {
         _logger = logger;
-        //if empty scan every 3 seconds
-        //newly empty then trigger
-        _internalTimeoutTrigger = new TimeTrigger(waitTime);
+        _waitTime = waitTime;
         _firstWaitTrigger = new TimeTrigger(TimeSpan.FromMilliseconds(250));
-        _manualTrigger.Continue();
     }
     
     public async Task Wait(CancellationToken cancellationToken)
     {
-        ITrigger waitWith = _fetchStrategy == FetchStrategy.Wait
-            ? _internalTimeoutTrigger //nothing new, lets wait
-            : _manualTrigger; // we just finished processing (get some more)
-        
-        //this is only for the 1st start
         if (_firstRun)
         {
-            waitWith = _firstWaitTrigger;
+            _logger.LogDebug("using {Waiter}", _firstWaitTrigger.GetType());
+            await _firstWaitTrigger.Wait(cancellationToken);
+            return;
         }
-        
-        _logger.LogDebug("using {Waiter}",waitWith.GetType());
-        await waitWith.Wait(cancellationToken);
+
+        if (_fetchStrategy == FetchStrategy.Continue)
+        {
+            return;
+        }
+
+        TaskCompletionSource notification;
+        lock (_notificationLock)
+        {
+            notification = _notification;
+        }
+
+        _logger.LogDebug("waiting for a database notification or the polling timeout");
+        using var timeoutCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var timeout = Task.Delay(_waitTime, timeoutCancellation.Token);
+        await Task.WhenAny(notification.Task, timeout);
+        await timeoutCancellation.CancelAsync();
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_notificationLock)
+        {
+            if (ReferenceEquals(_notification, notification))
+            {
+                _notification = CreateNotification();
+            }
+        }
+
         _logger.LogDebug("Lets gooo!");
+    }
+
+    /// <summary>
+    /// Wakes the candidate population loop before its polling timeout.
+    /// </summary>
+    public void Notify()
+    {
+        lock (_notificationLock)
+        {
+            _notification.TrySetResult();
+        }
     }
 
 
@@ -46,7 +75,10 @@ public class CandidatePopulateTrigger : ITrigger
     {
         _firstRun = false;
         _fetchStrategy = fetchStrategy;
-    } 
+    }
+
+    static TaskCompletionSource CreateNotification() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
 public enum FetchStrategy

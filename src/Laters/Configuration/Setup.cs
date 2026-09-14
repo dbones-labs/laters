@@ -11,6 +11,11 @@ public class Setup
     StorageSetup _storageSetup;
 
     /// <summary>
+    /// register additioanl setup classes, which will be called during the Apply method
+    /// </summary>
+    internal List<SetupBase> SetupBases { get; } = new();
+
+    /// <summary>
     /// update the ioc config
     /// </summary>
     /// <param name="serviceCollection"></param>
@@ -21,6 +26,13 @@ public class Setup
         
         if (_storageSetup == null) throw new MissingStorageConfigurationException();
         _storageSetup.Apply(serviceCollection);
+        if (Configuration.Role != Roles.Worker)
+        {
+            foreach (var setupBase in SetupBases)
+            {
+                setupBase.Apply(serviceCollection);
+            }
+        }
 
         var jobHandlerType = typeof(IJobHandler<>);
         foreach (var type in _jobHandlerTypes)
@@ -173,4 +185,10 @@ public class Setup
         storage?.Invoke(storageSetup);
         _storageSetup = storageSetup;
     }
+}
+
+
+public abstract class SetupBase
+{
+    protected internal abstract void Apply(IServiceCollection serviceCollection);
 }

@@ -161,6 +161,9 @@ public static class SetupExtensions
 
         //server side
         collection.TryAddSingleton<ITumbler, DefaultTumbler>();
+        collection.TryAddSingleton(provider => new CandidatePopulateTrigger(
+            TimeSpan.FromSeconds(latersConfiguration.CheckDatabaseInSeconds),
+            provider.GetRequiredService<ILogger<CandidatePopulateTrigger>>()));
         collection.TryAddSingleton<JobWorkerQueue>();
         collection.TryAddSingleton<LeaderContext>();
         collection.TryAddSingleton<EnsureJobInstancesForCron>();

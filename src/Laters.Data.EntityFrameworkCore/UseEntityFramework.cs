@@ -5,6 +5,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Models;
 
 /// <summary>
 /// sets up a <see cref="LatersDbContext"/>
@@ -104,6 +105,16 @@ public class UseEntityFramework : StorageSetup
 
         collection.AddDbContext<LatersDbContext>(writeDelegate);
         collection.AddDbContext<LatersQueryDbContext>(readDelegate);
+        collection.TryAddSingleton(provider =>
+        {
+            using var scope = provider.CreateScope();
+            var context = scope.ServiceProvider.GetRequiredService<LatersDbContext>();
+            var job = context.Model.FindEntityType(typeof(Job))
+                      ?? throw new InvalidOperationException("The Laters Job entity is not mapped.");
+            var tableName = job.GetTableName()
+                            ?? throw new InvalidOperationException("The Laters Job entity is not mapped to a table.");
+            return new JobMeta(tableName, job.GetSchema());
+        });
 
         if (_applicationDbContextType is null)
         {

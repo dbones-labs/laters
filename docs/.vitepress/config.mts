@@ -79,6 +79,7 @@ export default defineConfig({
         items: [
           { text: 'Marten', link: '/storage/marten' },
           { text: 'EntityFramework', link: '/storage/entity-framework' },
+          { text: 'PostgreSQL Notifications', link: '/storage/postgres-notification' },
           { text: 'custom', link: '/storage/custom' }
         ]
       },
