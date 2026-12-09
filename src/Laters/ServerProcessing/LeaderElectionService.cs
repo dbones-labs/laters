@@ -35,6 +35,14 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
         _scope = scope;
         _logger = logger;
 
+        _leaderContext.LeaseTimeToLive = TimeSpan.FromSeconds(configuration.LeaderTimeToLiveInSeconds);
+        if (configuration.CheckLeaderInSeconds >= configuration.LeaderTimeToLiveInSeconds * LeaderContext.ActingFractionOfTheLease)
+        {
+            _logger.LogWarning(
+                "CheckLeaderInSeconds ({Check}) is not shorter than {Fraction} of LeaderTimeToLiveInSeconds ({Ttl}): the leader cannot renew its lease in time, it will not lead for long",
+                configuration.CheckLeaderInSeconds, LeaderContext.ActingFractionOfTheLease, configuration.LeaderTimeToLiveInSeconds);
+        }
+
         var timeTrigger = new TimeTrigger(TimeSpan.FromSeconds(configuration.CheckLeaderInSeconds));
         
         _electServer = new ContinuousLambda(nameof(ElectLeader), async () => await ElectLeader(), timeTrigger, logger: _logger);
@@ -78,10 +86,13 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
     }
 
     /// <summary>
-    /// see if we need to promote this instance to leader
+    /// see if we need to promote this instance to leader, and confirm the lease when it is the leader
     /// </summary>
     /// <remarks>
-    /// this is a first one to succeed will become the leader
+    /// the first one to succeed will become the leader. The leader writes its lease on every check, and may act as the leader
+    /// only while the last write which worked is recent (see <see cref="LeaderContext.IsLeader"/>): when the storage cannot
+    /// be reached it stops being the leader by itself, before another instance can take the lease. Once it can reach the
+    /// storage again it is elected as any other instance (it renews its own lease if nobody else took it).
     /// </remarks>
     protected virtual async Task ElectLeader()
     {
@@ -92,13 +103,12 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
                 { Telemetry.ServerId, _leaderContext.ServerId },
                 { Telemetry.Action , nameof(ElectLeader) }
             });
-            
-            bool isLeader = false;
+
             using var workingScope = _scope.CreateScope();
             var session = workingScope.ServiceProvider.GetRequiredService<ISession>();
 
+            var now = SystemDateTime.UtcNow;
             var leader = await session.GetById<Leader>(_electedLeaderName);
-            _leaderContext.Leader = leader;
             if (leader is null)
             {
                 _logger.LogInformation("no leader found, trying to promote this server");
@@ -106,60 +116,80 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
                 leader = new Leader()
                 {
                     Id = _electedLeaderName,
-                    Updated = SystemDateTime.UtcNow,
-                    ServerId = _leaderContext.ServerId
+                    ServerId = _leaderContext.ServerId,
+                    Updated = now
                 };
-                
+
                 session.Store(leader);
+            }
+            else if (_leaderContext.IsThisServer(leader))
+            {
+                //our own lease: confirm it
+                _logger.LogInformation("updating our leader registration");
+                leader.Updated = now;
+            }
+            else if (leader.Updated.AddSeconds(_configuration.LeaderTimeToLiveInSeconds) > now)
+            {
+                //another server holds a lease which has not run out
+                _leaderContext.Leader = new Leader { Id = leader.Id, ServerId = leader.ServerId, Updated = leader.Updated };
+                SetIsLeader();
+                return;
             }
             else
             {
-                _logger.LogInformation("updating our leader registration");
-                //confirm the current leader
-                
-                var delay = _leaderContext.IsLeader 
-                    ? (2.0 * _configuration.LeaderTimeToLiveInSeconds) / 3.0
-                    : _configuration.LeaderTimeToLiveInSeconds;
-                
-                var timeout = leader.Updated.AddSeconds(delay);
-                if (timeout > SystemDateTime.UtcNow)
-                {
-                    //all is good
-                    return;
-                }
-
                 //leader is old, lets try and promote us
+                _logger.LogInformation("the lease of {Leader} has run out, trying to promote this server", leader.ServerId);
                 leader.ServerId = _leaderContext.ServerId;
-                leader.Updated = SystemDateTime.UtcNow;
+                leader.Updated = now;
             }
 
             try
-            { 
-                isLeader = true;
+            {
                 _logger.LogInformation("up for Leader (re)-election");
                 await session.SaveChanges();
-                _leaderContext.Leader = leader; //was updated
+
+                //(the time before the write: the lease is never taken to be longer than it is)
+                _leaderContext.Leader = new Leader { Id = leader.Id, ServerId = _leaderContext.ServerId, Updated = now };
                 _logger.LogInformation("updated leader info in store");
             }
-            catch (ConcurrencyException exception)
+            catch (ConcurrencyException)
             {
-                isLeader = false;
+                //someone else was first, this server does not lead (it did not write its lease)
                 _logger.LogWarning("Unable to promote to leader, check to see if there is another leader");
+                _leaderContext.Leader = null;
             }
 
-            if (isLeader != IsLeader)
-            {
-                var message = isLeader ? "Promoted to leader" : "No longer leader";
-                _logger.LogInformation(message);
-                IsLeader = isLeader;
-                OnPropertyChanged(nameof(IsLeader));
-            }
+            SetIsLeader();
         }
         catch (Exception e)
         {
-            _logger.LogWarning(e,"Unable to update the data with leader information");
-            //_hostApplicationLifetime.StopApplication();
+            //the lease could not be confirmed (the storage is not there, or not for this instance). The leader record is kept as
+            //it is, it stops being the leader when its last confirmed lease is too old (LeaderContext.IsLeader)
+            _logger.LogWarning(e, "Unable to update the data with leader information");
+            SetIsLeader();
         }
+    }
+
+    /// <summary>
+    /// the state of the lease has changed (or not): tell it
+    /// </summary>
+    void SetIsLeader()
+    {
+        var isLeader = _leaderContext.IsLeader;
+        if (isLeader == IsLeader) return;
+
+        if (isLeader)
+        {
+            _logger.LogInformation("Promoted to leader");
+        }
+        else
+        {
+            _logger.LogWarning("No longer leader: its lease was not confirmed within {Seconds} seconds",
+                _configuration.LeaderTimeToLiveInSeconds * LeaderContext.ActingFractionOfTheLease);
+        }
+
+        IsLeader = isLeader;
+        OnPropertyChanged(nameof(IsLeader));
     }
 
     public async ValueTask DisposeAsync()

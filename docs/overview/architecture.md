@@ -66,4 +66,15 @@ The leader runs a few loops (electing the leader, polling for jobs, creating the
 
 With the in process client (`UseInProcessClient`) a job which fails is logged and is retried according to its [retries](../processing/retries.md), it does not stop the leader's loop.
 
-A leader whose polls keep failing stays the leader: it keeps renewing its lease (which only needs the leader record) and keeps trying. If the database is unreachable, the lease is not renewed either and another node takes over.
+### The lease
+
+The leader holds a lease: a record in the storage which it renews at every check (`CheckLeaderInSeconds`, default 3). Another node takes the lease over when it has not been renewed for `LeaderTimeToLiveInSeconds` (default 5), so the check must be well within it.
+
+A leader acts as the leader (polls for jobs, sends them to the workers, creates the jobs of the crons, reads the metrics) only while it has **confirmed** its lease: it wrote it to the storage less than 80% of `LeaderTimeToLiveInSeconds` ago. A leader which cannot write it (the storage is unreachable from this node, its connection pool is exhausted ...) stops leading by itself, before the lease can be taken by another node, and logs `No longer leader`. It does not need to reach the storage to do that, so there is never a second leader dispatching the same jobs. It takes part in the election again as any node:
+
+- if another node has taken the lease, it is a standby;
+- if nobody did (the storage is down for every node), it leads again when it can write its lease, and not before.
+
+Failing polls alone (the lease is fine) do not make a leader give up the lease: it keeps renewing it and keeps trying, and the error is logged as above.
+
+If the storage is down for every node, no node leads, and no job is sent, until it is back.
