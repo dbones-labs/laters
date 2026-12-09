@@ -20,7 +20,9 @@ public static class EnumerableExtensions
     {
         await Task.WhenAll(
             Partitioner
-                .Create(source)
+                // NoBuffering: each worker takes one item at a time, so a slow item never holds back items
+                // that a free worker could run (chunk buffering queued them behind the slow item)
+                .Create(source, EnumerablePartitionerOptions.NoBuffering)
                 .GetPartitions(maxDegreeOfParallelism)
                 .AsParallel()
                 .Select(p => AwaitPartition(p, func)));
