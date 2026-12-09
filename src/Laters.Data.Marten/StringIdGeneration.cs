@@ -125,6 +125,15 @@ public static class IdentificationExtensions
         return mapping.IdStrategy(new IdentificationRegistration<TDoc>(factory));
     }
 
+    /// <summary>
+    /// registers the identification of every document that was mapped with <see cref="Identification{TDoc}"/>
+    /// (the Laters documents), and leaves every other document mapping as Marten configured it.
+    /// </summary>
+    /// <remarks>
+    /// Marten's registered document types include sub classes that were configured directly
+    /// (i.e. <c>For&lt;SubClass&gt;().Index(...)</c>), whose mapping is a <c>SubClassMapping</c>. A sub class is
+    /// stored and identified by its root <see cref="DocumentMapping"/>, so it is skipped here.
+    /// </remarks>
     [RequiresUnreferencedCode("Uses Marten's private closed-shape registration API.")]
     internal static void RegisterIdentifications(this IDocumentStore store)
     {
@@ -135,7 +144,12 @@ public static class IdentificationExtensions
 
         foreach (var documentType in documentTypes)
         {
-            var mapping = FindDocumentMapping(documentStore, documentType);
+            // sub class (and any other non root) mappings never carry a Laters id strategy
+            if (FindDocumentMapping(documentStore, documentType) is not { } mapping)
+            {
+                continue;
+            }
+
             if (mapping.IdStrategy is IIdentificationRegistration registration)
             {
                 registration.Register(store, mapping);
@@ -162,11 +176,9 @@ public static class IdentificationExtensions
             .Invoke(null, new object[] { (DocumentStore)store, mapping, identification });
     }
 
-    private static DocumentMapping FindDocumentMapping(DocumentStore store, Type documentType)
+    /// <returns>the root document mapping, or null when the type is mapped any other way (i.e. a sub class)</returns>
+    private static DocumentMapping? FindDocumentMapping(DocumentStore store, Type documentType)
     {
-        return (DocumentMapping)(FindMapping.Invoke(
-            store.Options.Storage,
-            new object[] { documentType }) ?? throw new InvalidOperationException(
-            $"Marten did not create a document mapping for {documentType.FullName}."));
+        return FindMapping.Invoke(store.Options.Storage, new object[] { documentType }) as DocumentMapping;
     }
 }
