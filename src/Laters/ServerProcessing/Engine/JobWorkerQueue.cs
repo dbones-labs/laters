@@ -59,7 +59,8 @@ public class JobWorkerQueue : IDisposable
         _populateTrigger = populateTrigger;
 
         _populateLambda =
-            new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger, logger: _logger);
+            new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger, logger: _logger,
+                summaryInterval: configuration.FailureSummaryInterval, isActive: () => _leaderContext.IsLeader);
     }
 
     /// <summary>

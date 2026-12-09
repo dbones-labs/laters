@@ -14,6 +14,8 @@ using Triggers;
 /// <br />a failure which goes on is not logged every time (an hour of a database which is down would be hundreds of errors, each
 /// with a stack trace): the first failure is logged as an error with its exception, then one line each
 /// <see cref="DefaultSummaryInterval"/> says it is still failing, and one line says how long it lasted when it is over.
+/// <br />a call which did nothing because the function was not active (a loop of the leader, called on a node which is not the
+/// leader, see <c>isActive</c>) is not a success: it does not end a failure with a "works again" line, and it is not a failure.
 /// </remarks>
 public class ContinuousLambda : IDisposable
 {
@@ -44,6 +46,7 @@ public class ContinuousLambda : IDisposable
     readonly TimeSpan _errorDelay;
     readonly TimeSpan _maxErrorDelay;
     readonly TimeSpan _summaryInterval;
+    readonly Func<bool>? _isActive;
     bool _initialWait;
     bool _isRunning;
     Task? _backgroundWorker;
@@ -60,6 +63,9 @@ public class ContinuousLambda : IDisposable
     /// <param name="errorDelay">how long to wait after the first failure, each failure in a row doubles it (default <see cref="DefaultErrorDelay"/>)</param>
     /// <param name="maxErrorDelay">the longest wait after a failure (default <see cref="DefaultMaxErrorDelay"/>); never more than about 49 days</param>
     /// <param name="summaryInterval">the time between two lines about a failure which goes on (default <see cref="DefaultSummaryInterval"/>)</param>
+    /// <param name="isActive">if the function does its work now (default: always). A call made while it says no did nothing (it
+    /// returns early, as a loop of the leader does on a node which is not the leader): it is not counted as having worked, so it
+    /// does not log that the function "works again" after a failure</param>
     public ContinuousLambda(
         string name,
         Func<Task> func,
@@ -68,7 +74,8 @@ public class ContinuousLambda : IDisposable
         ILogger? logger = null,
         TimeSpan? errorDelay = null,
         TimeSpan? maxErrorDelay = null,
-        TimeSpan? summaryInterval = null)
+        TimeSpan? summaryInterval = null,
+        Func<bool>? isActive = null)
     {
         _name = name;
         _func = func;
@@ -78,6 +85,7 @@ public class ContinuousLambda : IDisposable
         _errorDelay = errorDelay ?? DefaultErrorDelay;
         _maxErrorDelay = maxErrorDelay ?? DefaultMaxErrorDelay;
         _summaryInterval = summaryInterval ?? DefaultSummaryInterval;
+        _isActive = isActive;
     }
 
     /// <summary>
@@ -131,8 +139,9 @@ public class ContinuousLambda : IDisposable
                     _initialWait = false;
                 }
 
+                var active = _isActive?.Invoke() ?? true;
                 await _func();
-                if (failuresInARow > 0)
+                if (active && failuresInARow > 0)
                 {
                     _logger.LogInformation(
                         "{Lambda} works again after {Failures} failures in a row over {Elapsed}",

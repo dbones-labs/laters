@@ -26,6 +26,18 @@ public class LatersConfiguration
     public int CheckLeaderInSeconds {get; set;} = 1;
     
     /// <summary>
+    /// how often a loop of Laters (the election, the poll, the crons, the metrics) which keeps failing says so (default 60): the
+    /// first failure is logged with its exception, then one line (an error, no stack trace) each this many seconds while it goes on,
+    /// then one line when it works again
+    /// </summary>
+    public int FailureSummaryIntervalInSeconds { get; set; } = 60;
+
+    /// <summary>
+    /// <see cref="FailureSummaryIntervalInSeconds"/> as a time (never less than a second)
+    /// </summary>
+    public TimeSpan FailureSummaryInterval => TimeSpan.FromSeconds(Math.Max(FailureSummaryIntervalInSeconds, 1));
+
+    /// <summary>
     /// this is the location of the lb which will point at all the workers.
     /// </summary>
     [Required(AllowEmptyStrings = false)]

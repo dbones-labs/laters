@@ -40,7 +40,8 @@ public class StorageMetricsRunner : IDisposable
         _serviceProvider = serviceProvider;
         _leaderContext = leaderContext;
         _logger = logger;
-        _populateCountersLambda = new ContinuousLambda(nameof(Scan), async () => await Scan(), getMetricsTrigger, logger: _logger);
+        _populateCountersLambda = new ContinuousLambda(nameof(Scan), async () => await Scan(), getMetricsTrigger, logger: _logger,
+            summaryInterval: configuration.FailureSummaryInterval, isActive: () => _leaderContext.IsLeader);
 
         Ready = new List<Measurement<long>>();
         Scheduled = new List<Measurement<long>>();

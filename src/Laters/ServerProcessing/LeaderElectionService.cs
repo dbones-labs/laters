@@ -41,7 +41,11 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
 
         var timeTrigger = new TimeTrigger(TimeSpan.FromSeconds(configuration.CheckLeaderInSeconds));
         
-        _electServer = new ContinuousLambda(nameof(ElectLeader), async () => await ElectLeader(), timeTrigger, logger: _logger);
+        //a check which fails is tried again at the next check (not after a back off: the lease must be renewed as soon as the
+        //storage is back), its failures are logged as those of every other loop (the first with its exception, then a line a minute)
+        var check = TimeSpan.FromSeconds(configuration.CheckLeaderInSeconds);
+        _electServer = new ContinuousLambda(nameof(ElectLeader), async () => await ElectLeader(), timeTrigger, logger: _logger,
+            errorDelay: check, maxErrorDelay: check, summaryInterval: configuration.FailureSummaryInterval);
     }
     
     /// <summary>
@@ -171,12 +175,14 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
 
             SetIsLeader();
         }
-        catch (Exception e)
+        catch (Exception)
         {
             //the lease could not be confirmed (the storage is not there, or not for this instance). The leader record is kept as
-            //it is, it stops being the leader when its last confirmed lease is too old (LeaderContext.IsLeader)
-            _logger.LogWarning(e, "Unable to update the data with leader information");
+            //it is, it stops being the leader when its last confirmed lease is too old (LeaderContext.IsLeader). The failure goes
+            //to the loop which runs the election: it logs the first one with its exception, then one line a minute, then that it
+            //works again (it does not log each one, an outage of the storage would be a stack trace every few seconds)
             SetIsLeader();
+            throw;
         }
     }
 

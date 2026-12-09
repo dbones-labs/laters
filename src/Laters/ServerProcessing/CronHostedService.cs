@@ -49,7 +49,8 @@ public class EnsureJobInstancesForCron : IDisposable
         var trigger = new TimeTrigger(TimeSpan.FromSeconds(_configuration.CheckDatabaseInSeconds));
 
         _populateLambda =
-            new ContinuousLambda(nameof(EnsureJobInstances), async () => await EnsureJobInstances(), trigger, logger: _logger);
+            new ContinuousLambda(nameof(EnsureJobInstances), async () => await EnsureJobInstances(), trigger, logger: _logger,
+                summaryInterval: _configuration.FailureSummaryInterval, isActive: () => _leaderContext.IsLeader);
     }
 
 

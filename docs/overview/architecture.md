@@ -62,15 +62,22 @@ This solutions is designed for niche situations (massive performance), where one
 
 ## When the storage fails.
 
-The leader runs a few loops (electing the leader, polling for jobs, creating the jobs for the crons, reading the metrics, and the clean up of the windows of the throttle). An error in one of them, for example the database failing over or refusing connections (`53300 too many clients`), does not stop it. The loop waits 1 second, then 2, 4, 8 ... up to 30 seconds while the errors continue (so a database which is down is not hammered), and the first call which works returns it to its normal pace.
+The leader runs a few loops (electing the leader, polling for jobs, creating the jobs for the crons, reading the metrics, and the clean up of the windows of the throttle). An error in one of them, for example the database failing over or refusing connections (`53300 too many clients`), does not stop it. The loop waits 1 second, then 2, 4, 8 ... up to 30 seconds while the errors continue (so a database which is down is not hammered), and the first call which works returns it to its normal pace. (The election is the exception: it tries again at every check, `CheckLeaderInSeconds`, so that the lease is renewed as soon as the storage is back.)
 
 The errors are logged once for each outage, not each time (an hour of a database which is down was about 360 errors, each with a stack trace):
 
-- the first failure: an error with its exception, `{Lambda} failed ({Failures} in a row), trying again in {Delay}`;
-- while it goes on: one error a minute, `{Lambda} is still failing ({Failures} in a row over {Elapsed}) ... the last error: ...`;
+- the first failure of a loop: an error with its exception, `{Lambda} failed ({Failures} in a row), trying again in {Delay}`;
+- while it goes on: one error a minute (`FailureSummaryIntervalInSeconds`), `{Lambda} is still failing ({Failures} in a row over {Elapsed}) ... the last error: ...`;
 - when it is over: one information line, `{Lambda} works again after {Failures} failures in a row over {Elapsed}`, which says how long it lasted.
 
-Alert on the two errors. A new failure after the line which says it works again is a first failure again.
+A call which did nothing because this node is not the leader (the loops of the leader return at once on a node which does not lead) is **not** a success: it does not log that the loop works again. A new failure after the line which says it works again is a first failure again. `{Lambda}` is `ElectLeader`, `PopulateCandidates` (the poll), `EnsureJobInstances` (the crons) or `Scan` (the metrics).
+
+What an outage looks like, and what to alert on (the numbers are those of a 5 minute outage, measured, see the notes of the change):
+
+- **Part of the storage is down** (the job table cannot be read, the leader record can: the node keeps its lease and stays the leader). Each of `PopulateCandidates`, `EnsureJobInstances` and `Scan` logs one `failed` error with its exception, then one `is still failing` error a minute, then one `works again`. The election says nothing.
+- **All of it is down** (the database is down, a failover, `53300` for every connection). The election cannot renew the lease: it logs `ElectLeader failed` with its exception once, then `ElectLeader is still failing` once a minute, and `No longer leader` (a warning) after about 4 seconds, once. The other loops log their first failure, if they had one, and nothing more: from then on this node is not the leader, they do nothing, and that is neither a failure nor a recovery. When the storage is back the election logs `ElectLeader works again`, `Promoted to leader`, and each other loop logs `works again` at its first call which works as the leader.
+
+Alert on the Error lines `{Lambda} failed (` and `{Lambda} is still failing (` of all four loops, and clear the alert per loop on its `{Lambda} works again`. That closes at the right time for both kinds of outage (a loop which stopped because the node stepped down stays open until the node leads and works again). `No longer leader` without a following `Promoted to leader` is the other signal for a node which has lost its lease; one a day is a slow renewal, see the lease below.
 
 Stopping the host (`StopAsync`) stops the loops of the leader (the election, the poll, the crons and the metrics, also while they wait) and gives the lease up, so that another node leads without waiting for it to run out. A call which is running at that moment ends by itself. (The windows of the throttle only stop when the container is disposed.) Disposing the components stops the loops too, and is safe to do twice.
 
