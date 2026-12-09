@@ -25,6 +25,9 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
     
     const string _electedLeaderName = "leader";
 
+    /// <summary>the node is stopping on purpose and gives its lease up (see <see cref="CleanUp"/>)</summary>
+    volatile bool _steppingDown;
+
     public LeaderElectionService(
         LeaderContext leaderContext,
         LatersConfiguration configuration,
@@ -57,6 +60,7 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
     public void Initialize(CancellationToken cancellationToken = default)
     {
         _logger.LogInformation("Initialize the Election component");
+        _steppingDown = false; //(the node was stopped and is started again)
         _electServer.Start(cancellationToken);
     }
 
@@ -69,6 +73,7 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
             //stop electing (a check which is running must not take the lease again after we gave it up)
             await _electServer.StopAsync(cancellationToken);
             _leaderContext.Leader = null;
+            _steppingDown = true; //(a deploy is not a lost lease: it is logged as what it is)
             SetIsLeader();
 
             using var workingScope = _scope.CreateScope();
@@ -198,9 +203,14 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
         {
             _logger.LogInformation("Promoted to leader");
         }
+        else if (_steppingDown)
+        {
+            //the node was stopped (a deploy, a restart): intended, nothing to alert on
+            _logger.LogInformation("Gave up the lease: this node is stopping and no longer leads");
+        }
         else
         {
-            _logger.LogWarning("No longer leader (its lease was not confirmed within {Seconds} seconds, or it was given up)",
+            _logger.LogWarning("No longer leader (its lease was not confirmed within {Seconds} seconds)",
                 _configuration.LeaderTimeToLiveInSeconds * LeaderContext.ActingFractionOfTheLease);
         }
 

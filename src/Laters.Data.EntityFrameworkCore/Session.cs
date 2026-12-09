@@ -79,17 +79,8 @@ public class Session : ISession
     /// <inheritdoc/>
     public async Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default)
     {
-        var sql = _dbContext.Database.ProviderName switch
-        {
-            { } name when name.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) => "select clock_timestamp()",
-            { } name when name.Contains("SqlServer", StringComparison.OrdinalIgnoreCase) => "select sysutcdatetime()",
-            { } name when name.Contains("MySql", StringComparison.OrdinalIgnoreCase) => "select utc_timestamp(6)",
-            { } name when name.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) => "select strftime('%Y-%m-%d %H:%M:%f', 'now')",
-            _ => null
-        };
-
-        //a database which is not known here has no clock we can read: the clock of this node, as before
-        if (sql is null) return SystemDateTime.UtcNow;
+        //(a provider which is not known is refused when the application starts, see StorageClockCheck)
+        var sql = StorageClock.SqlFor(_dbContext.Database.ProviderName);
 
         var connection = _dbContext.Database.GetDbConnection();
         var opened = connection.State != ConnectionState.Open;
