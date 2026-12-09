@@ -128,6 +128,9 @@ public class FlakySession : ISession, IDisposable
     public Task<IEnumerable<CronJob>> GetGlobalCronJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
         _inner.GetGlobalCronJobs(skip, take, cancellationToken);
 
+    public virtual Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
+        _inner.GetCronJobsWithoutLiveJob(skip, take, cancellationToken);
+
     public Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
     {
         _failures.CronScan();

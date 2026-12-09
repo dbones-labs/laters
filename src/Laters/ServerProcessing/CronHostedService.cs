@@ -4,10 +4,16 @@ using Laters.Configuration;
 using Laters.ServerProcessing.Triggers;
 using Laters.Models;
 using Laters.Infrastructure;
+using Laters.Data;
 
 /// <summary>
 /// this is to ensure that the CronJobs have and instance of a job.
 /// </summary>
+/// <remarks>
+/// a cron which was just set up is given its first job. A cron which has no job left to run (its last job was dead lettered by a
+/// version which did not queue the next one, or the job was deleted) is given its next job, when this instance becomes the leader and
+/// then every <see cref="HealInterval"/>: the cron would otherwise never run again.
+/// </remarks>
 public class EnsureJobInstancesForCron : IDisposable
 {
     readonly LeaderContext _leaderContext;
@@ -15,6 +21,12 @@ public class EnsureJobInstancesForCron : IDisposable
     readonly LatersConfiguration _configuration;
     readonly ILogger<EnsureJobInstancesForCron> _logger;
     readonly ContinuousLambda _populateLambda;
+    DateTime? _lastLookForCronsWithoutAJob;
+
+    /// <summary>
+    /// how often the leader looks for crons which have no job left to run (it also does when it becomes the leader)
+    /// </summary>
+    public static readonly TimeSpan HealInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// create a new instance of the EnsureJobInstancesForCron
@@ -57,8 +69,19 @@ public class EnsureJobInstancesForCron : IDisposable
     /// <param name="cancellationToken">dis</param>
     protected virtual async Task EnsureJobInstances(CancellationToken cancellationToken = default)
     {
-        if (!_leaderContext.IsLeader) return;
+        if (!_leaderContext.IsLeader)
+        {
+            //the next time we lead, look at all the crons again
+            _lastLookForCronsWithoutAJob = null;
+            return;
+        }
 
+        await EnsureJobInstancesForNewCrons();
+        await EnsureJobInstancesForCronsWithoutAJobLeft();
+    }
+
+    async Task EnsureJobInstancesForNewCrons()
+    {
         List<CronJob> cronJobs = new();
         do
         {
@@ -78,6 +101,43 @@ public class EnsureJobInstancesForCron : IDisposable
 
         } while (cronJobs.Count != 0);
 
+    }
+
+    /// <summary>
+    /// give the crons which have no job left to run their next job. Two instances doing this at once (a leader which has not
+    /// noticed yet that it lost the lease) cannot both succeed: the second save fails with a <see cref="ConcurrencyException"/>.
+    /// </summary>
+    async Task EnsureJobInstancesForCronsWithoutAJobLeft()
+    {
+        var now = SystemDateTime.UtcNow;
+        if (_lastLookForCronsWithoutAJob is { } last && now - last < HealInterval) return;
+        _lastLookForCronsWithoutAJob = now;
+
+        List<CronJob> cronJobs;
+        do
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var session = scope.ServiceProvider.GetRequiredService<Data.ISession>();
+            var schedule = scope.ServiceProvider.GetRequiredService<IAdvancedSchedule>();
+            cronJobs = (await session.GetCronJobsWithoutLiveJob(0, 50)).ToList();
+
+            foreach (var cronJob in cronJobs)
+            {
+                _logger.LogWarning("cron {CronJob} has no job left to run, queueing its next job", cronJob.Id);
+                schedule.ForLaterNext(cronJob);
+                cronJob.LastTimeJobSynced = SystemDateTime.UtcNow; //(also the version check)
+            }
+
+            try
+            {
+                await session.SaveChanges();
+            }
+            catch (ConcurrencyException)
+            {
+                _logger.LogInformation("another instance has queued the next job of the crons, nothing to do");
+                return;
+            }
+        } while (cronJobs.Count != 0);
     }
 
     /// <summary>

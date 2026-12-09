@@ -96,6 +96,38 @@ public class Session : ISession
         {
             throw new ConcurrencyException(e);
         }
+        catch (global::JasperFx.ConcurrencyException e)
+        {
+            //(Marten 9 reports a failed version check of a document with this one)
+            throw new ConcurrencyException(e);
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        //the cron jobs first: they are tracked with the version they have now, so whoever saves a change to one of them
+        //after another instance has replaced its job fails, and the same cron cannot be given two jobs
+        var cronJobs = await _documentSession.Query<CronJob>()
+            .OrderBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        var withoutLiveJob = new List<CronJob>();
+        foreach (var batch in cronJobs.Chunk(500))
+        {
+            var ids = batch.Select(x => x.Id).ToList();
+            //(the primary, not a replica: a stale answer would put a second job in)
+            var live = (await _documentSession.Query<Job>()
+                .Where(x => ids.Contains(x.ParentCron!))
+                .Where(x => !x.DeadLettered)
+                .Select(x => x.ParentCron)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+            withoutLiveJob.AddRange(batch.Where(x => !live.Contains(x.Id)));
+        }
+
+        return withoutLiveJob.Skip(skip).Take(take).ToList();
     }
 
     /// <inheritdoc/>

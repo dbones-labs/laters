@@ -160,6 +160,24 @@ public class InMemorySession : ISession
     }
 
     /// <inheritdoc/>
+    public Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        var cronJobs = GetEntities<CronJob>().OrderBy(x => x.Id).ToList();
+        var live = GetEntities<Job>()
+            .Where(x => !x.DeadLettered && x.ParentCron != null)
+            .Select(x => x.ParentCron!)
+            .ToHashSet();
+
+        var results = cronJobs
+            .Where(x => !live.Contains(x.Id))
+            .Skip(skip)
+            .Take(take)
+            .ToList();
+
+        return Task.FromResult<IEnumerable<CronJob>>(results);
+    }
+
+    /// <inheritdoc/>
     public Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
     {
         var results = GetEntities<CronJob>()

@@ -4,6 +4,7 @@ using Configuration;
 using Data;
 using Dbones.Pipes;
 using Infrastructure;
+using Infrastructure.Cron;
 using Models;
 
 /// <summary>
@@ -85,6 +86,10 @@ public class FailureAction<T> : IProcessAction<T>
                 //we have reached our limit
                 job.DeadLettered = true;
                 _logger.DeadLettered();
+
+                //a cron must always produce its next occurrence, whatever became of this one. Saved with the dead letter
+                //(one transaction), so there is never a time without a job, and never two
+                await QueueNextCronJob(failureScope.ServiceProvider, session, job);
             }
             else
             {
@@ -102,6 +107,32 @@ public class FailureAction<T> : IProcessAction<T>
             await session.SaveChanges();
             
             throw;
+        }
+    }
+
+    async Task QueueNextCronJob(IServiceProvider provider, ISession session, Job job)
+    {
+        if (job.ParentCron is null) return;
+
+        try
+        {
+            var crontab = provider.GetService<ICrontab>();
+            var cronJob = await session.GetById<CronJob>(job.ParentCron);
+            if (crontab is null || cronJob is null)
+            {
+                //the cron was removed (or there is nothing to work out when it is next due), nothing to carry on
+                _logger.LogWarning("dead lettered job {JobId} of cron {CronJob}, which has no next job: the cron is gone", job.Id, job.ParentCron);
+                return;
+            }
+
+            var next = cronJob.GetNextJob(crontab);
+            session.Store(next);
+            _logger.LogInformation("dead lettered job {JobId}, parent cron job {CronJob}, new job {NewJob}", job.Id, cronJob.Id, next.Id);
+        }
+        catch (Exception exception)
+        {
+            //the job must still be dead lettered. The leader finds a cron without a job and gives it one.
+            _logger.LogError(exception, "dead lettered job {JobId} of cron {CronJob}: its next job could not be queued", job.Id, job.ParentCron);
         }
     }
 }

@@ -30,6 +30,18 @@ app.MapHandler<Hello>(async (JobContext<Hello> ctx) =>
 });
 ```
 
+## When a CRON job fails
+
+A CRON always has its next job waiting, whatever became of the previous one:
+
+- the job succeeds: the next job is created when it is done.
+- the job fails: it is retried (see [retries](../processing/retries.md)), and the next job is created when the retry succeeds.
+- the job fails more than `MaxRetries` times and is dead-lettered: the next job is created at the same time (in the same transaction), so the CRON carries on at its next occurrence. The dead-lettered job stays in storage, as for any job.
+
+A job created by a CRON gets the `MaxRetries` (and retry delays) of the CRON.
+
+If a CRON has no job left to run (an older version did not create the next job when a job was dead-lettered, or the job was deleted by hand), the leader creates one when it starts leading, and then every 5 minutes. It is due at the next occurrence of the CRON: occurrences which were missed are not run. This looks at every CRON, so a CRON must not be left without a job in order to pause it: use `ForgetAboutAllOfIt` to stop one.
+
 ## ForgetAboutIt - Removing the CRON
 
 > [!NOTE]

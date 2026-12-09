@@ -34,6 +34,17 @@ public interface ISession
     public Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// get the cron jobs which have no job left to run: nothing which is waiting, retrying or being processed (a job which
+    /// was dead lettered does not count). Such a cron would never run again. The cron jobs are loaded by the session,
+    /// before the jobs are looked at, so saving a change to one of them fails with a <see cref="ConcurrencyException"/>
+    /// when another instance has put a job in its place meanwhile.
+    /// </summary>
+    /// <param name="skip">the number of rows to skip</param>
+    /// <param name="take">the number of rows to take</param>
+    /// <param name="cancellationToken">cancellation token</param>
+    public Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// gets next set the jobs to be processed
     /// </summary>
     /// <param name="rateLimitNames">the window names which are open to process, to filter for</param>

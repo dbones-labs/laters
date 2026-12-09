@@ -125,6 +125,32 @@ public class Session : ISession
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        //the cron jobs first (tracked with the version they have now, see ISession)
+        var cronJobs = await _dbContext.CronJobs
+            .OrderBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        var withoutLiveJob = new List<CronJob>();
+        foreach (var batch in cronJobs.Chunk(500))
+        {
+            var ids = batch.Select(x => x.Id).ToList();
+            //(the primary, not a replica: a stale answer would put a second job in)
+            var live = (await _dbContext.Jobs
+                .Where(x => x.ParentCron != null && ids.Contains(x.ParentCron))
+                .Where(x => !x.DeadLettered)
+                .Select(x => x.ParentCron)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+            withoutLiveJob.AddRange(batch.Where(x => !live.Contains(x.Id)));
+        }
+
+        return withoutLiveJob.Skip(skip).Take(take).ToList();
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
     {
         var items = await _dbContext.CronJobs
