@@ -139,6 +139,7 @@ public static class SetupExtensions
         //a retry which waits something other than what is written in the configuration is only found in production
         latersConfiguration.Retry.Validate();
         latersConfiguration.ValidateTelemetry();
+        latersConfiguration.ValidateLeader();
 
         //let's try and be helpful
         if (string.IsNullOrWhiteSpace(setup.Configuration.WorkerEndpoint))

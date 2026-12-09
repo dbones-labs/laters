@@ -15,6 +15,13 @@ public class LeaseStore
 {
     public volatile bool Partitioned;
 
+    int _stallNextReadInMilliseconds;
+
+    /// <summary>
+    /// the next read of the leader record takes this long (once): a busy database, a long pause
+    /// </summary>
+    public void StallNextRead(TimeSpan time) => Interlocked.Exchange(ref _stallNextReadInMilliseconds, (int)time.TotalMilliseconds);
+
     public void Apply(IServiceCollection services)
     {
         services.RemoveAll<ISession>();
@@ -33,12 +40,18 @@ public class LeaseStore
             _store = store;
         }
 
-        public Task<T?> GetById<T>(string id, CancellationToken cancellationToken = default) where T : Entity
+        public async Task<T?> GetById<T>(string id, CancellationToken cancellationToken = default) where T : Entity
         {
             if (_store.Partitioned && typeof(T) == typeof(Leader))
                 throw new InvalidOperationException("simulated partition: the leader record cannot be reached");
 
-            return _inner.GetById<T>(id, cancellationToken);
+            if (typeof(T) == typeof(Leader))
+            {
+                var stall = Interlocked.Exchange(ref _store._stallNextReadInMilliseconds, 0);
+                if (stall > 0) await Task.Delay(stall, cancellationToken);
+            }
+
+            return await _inner.GetById<T>(id, cancellationToken);
         }
 
         public Task<IEnumerable<CronJob>> GetGlobalCronJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>

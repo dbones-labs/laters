@@ -36,12 +36,7 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
         _logger = logger;
 
         _leaderContext.LeaseTimeToLive = TimeSpan.FromSeconds(configuration.LeaderTimeToLiveInSeconds);
-        if (configuration.CheckLeaderInSeconds >= configuration.LeaderTimeToLiveInSeconds * LeaderContext.ActingFractionOfTheLease)
-        {
-            _logger.LogWarning(
-                "CheckLeaderInSeconds ({Check}) is not shorter than {Fraction} of LeaderTimeToLiveInSeconds ({Ttl}): the leader cannot renew its lease in time, it will not lead for long",
-                configuration.CheckLeaderInSeconds, LeaderContext.ActingFractionOfTheLease, configuration.LeaderTimeToLiveInSeconds);
-        }
+        //(settings which cannot work are refused when the application starts: LatersConfiguration.ValidateLeader)
 
         var timeTrigger = new TimeTrigger(TimeSpan.FromSeconds(configuration.CheckLeaderInSeconds));
         
@@ -109,6 +104,10 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
                 { Telemetry.ServerId, _leaderContext.ServerId },
                 { Telemetry.Action , nameof(ElectLeader) }
             });
+
+            //a lease which lapsed since the last check (a renewal which took too long) is told now, whether or not this check
+            //renews it: it was not leading in between
+            SetIsLeader();
 
             using var workingScope = _scope.CreateScope();
             var session = workingScope.ServiceProvider.GetRequiredService<ISession>();
