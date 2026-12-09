@@ -68,6 +68,23 @@ public class Session : ISession
     }
 
     /// <inheritdoc/>
+    public async Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default)
+    {
+        //the connection of the write session: the database (the primary) the leader record is written to
+        await using var command = _documentSession.Connection.CreateCommand();
+        command.CommandText = "select clock_timestamp()";
+        var value = await command.ExecuteScalarAsync(cancellationToken);
+
+        //(timestamptz: whatever the legacy timestamp setting of Npgsql, an offset is the unambiguous way to read it)
+        return value switch
+        {
+            DateTimeOffset offset => offset.UtcDateTime,
+            DateTime dateTime => dateTime.Kind == DateTimeKind.Local ? dateTime.ToUniversalTime() : DateTime.SpecifyKind(dateTime, DateTimeKind.Utc),
+            _ => throw new InvalidOperationException($"the storage did not return its time, it returned {value ?? "nothing"}")
+        };
+    }
+
+    /// <inheritdoc/>
     public void Store<T>(T item) where T : Entity
     {
         _documentSession.Store(item);

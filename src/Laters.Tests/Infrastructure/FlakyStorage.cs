@@ -125,6 +125,9 @@ public class FlakySession : ISession, IDisposable
     public Task<T?> GetById<T>(string id, CancellationToken cancellationToken = default) where T : Entity =>
         _inner.GetById<T>(id, cancellationToken);
 
+    public Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default) =>
+        _inner.GetStorageTime(cancellationToken);
+
     public Task<IEnumerable<CronJob>> GetGlobalCronJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
         _inner.GetGlobalCronJobs(skip, take, cancellationToken);
 

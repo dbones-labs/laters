@@ -1,6 +1,7 @@
 ﻿namespace Laters.ServerProcessing;
 
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Configuration;
 using Data;
@@ -112,7 +113,11 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
             using var workingScope = _scope.CreateScope();
             var session = workingScope.ServiceProvider.GetRequiredService<ISession>();
 
-            var now = SystemDateTime.UtcNow;
+            //the time of the lease is the time of the DATABASE, never of this node (nodes whose clocks differ must not disagree on
+            //whether a lease has run out). This instance counts the time it acts for from here, before the first round trip.
+            var startedAt = Stopwatch.GetTimestamp();
+            var startedAtUtc = DateTime.UtcNow;
+            var now = await session.GetStorageTime();
             var leader = await session.GetById<Leader>(_electedLeaderName);
             if (leader is null)
             {
@@ -153,8 +158,8 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
                 _logger.LogInformation("up for Leader (re)-election");
                 await session.SaveChanges();
 
-                //(the time before the write: the lease is never taken to be longer than it is)
-                _leaderContext.Leader = new Leader { Id = leader.Id, ServerId = _leaderContext.ServerId, Updated = now };
+                //(counted from before the round trips: the lease is never taken to be longer than it is)
+                _leaderContext.Confirm(new Leader { Id = leader.Id, ServerId = _leaderContext.ServerId, Updated = now }, startedAt, startedAtUtc);
                 _logger.LogInformation("updated leader info in store");
             }
             catch (ConcurrencyException)

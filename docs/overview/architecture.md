@@ -82,11 +82,27 @@ The leader holds a lease: a record in the storage which it renews at every check
 
 The two settings must fit: both more than 0, and `CheckLeaderInSeconds` shorter than 80% of `LeaderTimeToLiveInSeconds` (the leader acts for 80% of its lease, see below). Otherwise the application does not start (`InvalidLeaderConfigurationException`, the message names both settings, their values and a valid pair): a lease of 0 never leads, and a check of 30 seconds with a lease of 5 leads 14% of the time. A short check is cheap protection against a slow renewal: with a lease of 5 and a check of 3, a single healthy node pauses when one renewal takes more than about a second; with a check of 1 it does not (stalls of up to 2 seconds cost nothing, measured).
 
-A leader acts as the leader (polls for jobs, sends them to the workers, creates the jobs of the crons, reads the metrics) only while it has **confirmed** its lease: it wrote it to the storage less than 80% of `LeaderTimeToLiveInSeconds` ago. A leader which cannot write it (the storage is unreachable from this node, its connection pool is exhausted ...) stops leading by itself, before the lease can be taken by another node, and logs `No longer leader`. A lease which lapsed between two checks (a renewal which took longer than 80% of the lease) is logged the same way when the next check finds it, and `Promoted to leader` when it leads again. It does not need to reach the storage to do that, so there is never a second leader dispatching the same jobs. It takes part in the election again as any node:
+A leader acts as the leader (polls for jobs, sends them to the workers, creates the jobs of the crons, reads the metrics) only while it has **confirmed** its lease: it wrote it to the storage less than 80% of `LeaderTimeToLiveInSeconds` ago (4 seconds with the defaults), counted from before the renewal was sent, so a slow renewal never lengthens it. A leader which cannot write it (the storage is unreachable from this node, its connection pool is exhausted ...) stops leading by itself, before the lease can be taken by another node, and logs `No longer leader`. It does not need to reach the storage to do that. A lease which lapsed between two checks (a renewal which took longer than 80% of the lease) is logged the same way when the next check finds it, and `Promoted to leader` when it leads again. It takes part in the election again as any node:
 
 - if another node has taken the lease, it is a standby;
 - if nobody did (the storage is down for every node), it leads again when it can write its lease, and not before.
 
 Failing polls alone (the lease is fine) do not make a leader give up the lease: it keeps renewing it and keeps trying, and the error is logged as above.
+
+#### Whose clock
+
+The lease is written and judged on the clock of the **database** (`clock_timestamp()` for Marten and PostgreSQL, `sysutcdatetime()` for SQL Server, `utc_timestamp(6)` for MySQL; `ISession.GetStorageTime`), never on the clock of a node: `Updated` is the database time of the renewal, and a node takes a lease over only when the database says its last renewal is `LeaderTimeToLiveInSeconds` old. The clocks of the nodes may differ by any amount (specs: a standby 1.5, 3, 5 and 30 seconds ahead and 30 seconds behind, healthy and with a leader cut off from its lease: no healthy leader's lease taken, no moment with two nodes acting). A storage with no clock of its own (in memory) and an Entity Framework database other than the four above use the clock of the node (`SystemDateTime`), as before.
+
+The leader measures how long it may still act with the clocks of its own node only, never against the clock of another node or of the database: the age of its lease is the larger of the time which passed on the monotonic clock and on the wall clock since just before the renewal was sent. (A monotonic clock alone is not enough: a machine which is suspended or paused, or whose wall clock is stepped by a time synchronisation, advances the wall clock and the database's clock but not the monotonic one. It happened every 30 seconds on the development machine of this library.) Taking the larger can only make a leader stop earlier.
+
+#### What is guaranteed
+
+At any moment at most one node acts as the leader, that is, polls, dispatches, creates cron jobs or reads the metrics, provided that:
+
+- the database is the one the leader record is written to, and a node which cannot reach it does not lead (a leader cut off from the database stops after 80% of the lease; a standby cut off from it cannot take the lease). Reachable by one side only is covered;
+- the clock of the database does not jump forward by more than the margin (20% of the lease, 1 second with the defaults) during a lease. Slewing (NTP) is fine; a step of the clock of the database host is not;
+- no node is stopped between the moment it checks that it is the leader and the moment the job leaves it for longer than the margin (a garbage collection or a frozen virtual machine of more than a second at that instant can let one job be sent after the lease has moved; the check is made for every job just before it is sent).
+
+What is **not** guaranteed: that a job is sent once. A job which a worker is still running when the lease moves to another node (a deploy, a partition) is sent again by the new leader, because Laters does not mark a job as sent (at least once). Make jobs which are not safe to repeat idempotent.
 
 If the storage is down for every node, no node leads, and no job is sent, until it is back.

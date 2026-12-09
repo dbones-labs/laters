@@ -56,6 +56,20 @@ public interface ISession
     
 
     /// <summary>
+    /// the time of the storage (the database clock), in UTC. The leader election takes the time from here, never from the clock
+    /// of the node: the lease is written (<see cref="Leader.Updated"/>) and judged on the clock of the one database which all the
+    /// nodes share, so nodes whose clocks differ cannot take a lease which is still valid. Read from the same database the
+    /// leader record is written to (the primary, not a replica).
+    /// </summary>
+    /// <remarks>
+    /// the default implementation is the clock of this node (<see cref="Infrastructure.SystemDateTime"/>), for a storage which
+    /// has no clock of its own (in memory, one process): a third-party <see cref="ISession"/> over a database should implement it.
+    /// </remarks>
+    /// <param name="cancellationToken">cancellation token</param>
+    public Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default) =>
+        Task.FromResult(Infrastructure.SystemDateTime.UtcNow);
+
+    /// <summary>
     /// adds an item to be stored
     /// </summary>
     /// <typeparam name="T">the type of the item</typeparam>

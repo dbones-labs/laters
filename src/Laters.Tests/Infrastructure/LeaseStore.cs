@@ -15,6 +15,13 @@ public class LeaseStore
 {
     public volatile bool Partitioned;
 
+    long _lastLeaderSaveTicks;
+
+    /// <summary>
+    /// when (the clock of this process) the last write of the leader record from this node ended
+    /// </summary>
+    public DateTime LastLeaderSave => new(Interlocked.Read(ref _lastLeaderSaveTicks), DateTimeKind.Utc);
+
     int _stallNextReadInMilliseconds;
     int _stallAfterTheNextCheckInMilliseconds;
 
@@ -63,6 +70,9 @@ public class LeaseStore
             return await _inner.GetById<T>(id, cancellationToken);
         }
 
+        public Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default) =>
+            _inner.GetStorageTime(cancellationToken);
+
         public Task<IEnumerable<CronJob>> GetGlobalCronJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
             _inner.GetGlobalCronJobs(skip, take, cancellationToken);
 
@@ -81,7 +91,11 @@ public class LeaseStore
 
         public void DeleteOrphan(string cronName) => _inner.DeleteOrphan(cronName);
 
-        public Task SaveChanges(CancellationToken cancellationToken = default) => _inner.SaveChanges(cancellationToken);
+        public async Task SaveChanges(CancellationToken cancellationToken = default)
+        {
+            await _inner.SaveChanges(cancellationToken);
+            if (_readTheLeader) Interlocked.Exchange(ref _store._lastLeaderSaveTicks, DateTime.UtcNow.Ticks);
+        }
 
         public void Dispose()
         {

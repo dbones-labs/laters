@@ -3,6 +3,7 @@ namespace Laters.Data.EntityFrameworkCore;
 using System.Data;
 using Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Models;
 using ServerProcessing;
 
@@ -73,6 +74,45 @@ public class Session : ISession
             .ToListAsync(cancellationToken);
 
         return items;
+    }
+
+    /// <inheritdoc/>
+    public async Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default)
+    {
+        var sql = _dbContext.Database.ProviderName switch
+        {
+            { } name when name.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) => "select clock_timestamp()",
+            { } name when name.Contains("SqlServer", StringComparison.OrdinalIgnoreCase) => "select sysutcdatetime()",
+            { } name when name.Contains("MySql", StringComparison.OrdinalIgnoreCase) => "select utc_timestamp(6)",
+            { } name when name.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) => "select strftime('%Y-%m-%d %H:%M:%f', 'now')",
+            _ => null
+        };
+
+        //a database which is not known here has no clock we can read: the clock of this node, as before
+        if (sql is null) return SystemDateTime.UtcNow;
+
+        var connection = _dbContext.Database.GetDbConnection();
+        var opened = connection.State != ConnectionState.Open;
+        if (opened) await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.Transaction = _dbContext.Database.CurrentTransaction?.GetDbTransaction();
+            var value = await command.ExecuteScalarAsync(cancellationToken);
+
+            return value switch
+            {
+                DateTimeOffset offset => offset.UtcDateTime,
+                DateTime dateTime => dateTime.Kind == DateTimeKind.Local ? dateTime.ToUniversalTime() : DateTime.SpecifyKind(dateTime, DateTimeKind.Utc),
+                string text => DateTime.SpecifyKind(DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal), DateTimeKind.Utc),
+                _ => throw new InvalidOperationException($"the storage did not return its time, it returned {value ?? "nothing"}")
+            };
+        }
+        finally
+        {
+            if (opened) await connection.CloseAsync();
+        }
     }
 
     /// <inheritdoc/>
