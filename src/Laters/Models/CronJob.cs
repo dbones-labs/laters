@@ -41,6 +41,7 @@ public class CronJob : JobBase
             Payload = Payload,
             Headers = Headers,
             ParentCron = Id,
+            MaxRetries = MaxRetries,
             TimeToLiveInSeconds = TimeToLiveInSeconds,
             RetryInitialDelayInSeconds = RetryInitialDelayInSeconds,
             RetryMaxDelayInSeconds = RetryMaxDelayInSeconds,
