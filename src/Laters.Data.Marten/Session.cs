@@ -190,6 +190,7 @@ public class Session : ISession
     {
         var cronJobs = await _documentSession.Query<CronJob>()
             .Where(x => x.LastTimeJobSynced <= DateTime.MinValue.AddSeconds(1))
+            .OrderBy(x => x.Id)
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);

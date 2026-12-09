@@ -87,21 +87,59 @@ public class EnsureJobInstancesForCron : IDisposable
         await RemoveDuplicateJobsOfCrons();
     }
 
+    /// <summary>
+    /// the crons which could not be given a job (their expression cannot be worked out), and when this was last tried: they are
+    /// left alone (and not logged again) for <see cref="HealInterval"/>, the other crons are not held up by them
+    /// </summary>
+    readonly Dictionary<string, DateTime> _cronsWhichFailed = new();
+
+    /// <summary>
+    /// give the cron its next job. A cron which cannot be given one (for example its expression is not valid, or the crontab
+    /// cannot work out when it is due) is logged once, and does not stop the others from being given theirs.
+    /// </summary>
+    /// <returns>if the cron was given its next job; false: it was not, and stays as it was</returns>
+    bool TryQueueNextJob(IAdvancedSchedule schedule, CronJob cronJob)
+    {
+        var now = SystemDateTime.UtcNow;
+        if (_cronsWhichFailed.TryGetValue(cronJob.Id, out var failedAt) && now - failedAt < HealInterval) return false;
+
+        try
+        {
+            schedule.ForLaterNext(cronJob);
+            _cronsWhichFailed.Remove(cronJob.Id);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _cronsWhichFailed[cronJob.Id] = now;
+            _logger.LogError(exception,
+                "cron {CronJob} ({Cron}) cannot be given its next job, it is left as it is and tried again in {Minutes} minutes: {Message}",
+                cronJob.Id, cronJob.Cron, HealInterval.TotalMinutes, exception.Message);
+            return false;
+        }
+    }
+
     async Task EnsureJobInstancesForNewCrons()
     {
-        List<CronJob> cronJobs = new();
+        List<CronJob> cronJobs;
+        var skip = 0; //(a cron which failed is still in the list, the others are not once they are saved)
         do
         {
-
             using var scope = _serviceProvider.CreateScope();
             var session = scope.ServiceProvider.GetRequiredService<Data.ISession>();
             var schedule = scope.ServiceProvider.GetRequiredService<IAdvancedSchedule>();
-            cronJobs = (await session.GetGlobalCronJobsWithOutJob(0, 50)).ToList();
-            
+            cronJobs = (await session.GetGlobalCronJobsWithOutJob(skip, 50)).ToList();
+
             foreach (var cronJob in cronJobs)
             {
-                schedule.ForLaterNext(cronJob);
-                cronJob.LastTimeJobSynced = SystemDateTime.UtcNow;
+                if (TryQueueNextJob(schedule, cronJob))
+                {
+                    cronJob.LastTimeJobSynced = SystemDateTime.UtcNow;
+                }
+                else
+                {
+                    skip++;
+                }
             }
 
             await session.SaveChanges();
@@ -117,18 +155,25 @@ public class EnsureJobInstancesForCron : IDisposable
     async Task EnsureJobInstancesForCronsWithoutAJobLeft()
     {
         List<CronJob> cronJobs;
+        var skip = 0; //(a cron which failed is still in the list, the others are not once they are saved)
         do
         {
             using var scope = _serviceProvider.CreateScope();
             var session = scope.ServiceProvider.GetRequiredService<Data.ISession>();
             var schedule = scope.ServiceProvider.GetRequiredService<IAdvancedSchedule>();
-            cronJobs = (await session.GetCronJobsWithoutLiveJob(0, 50)).ToList();
+            cronJobs = (await session.GetCronJobsWithoutLiveJob(skip, 50)).ToList();
 
             foreach (var cronJob in cronJobs)
             {
-                _logger.LogWarning("cron {CronJob} has no job left to run, queueing its next job", cronJob.Id);
-                schedule.ForLaterNext(cronJob);
-                cronJob.LastTimeJobSynced = SystemDateTime.UtcNow; //(also the version check)
+                if (TryQueueNextJob(schedule, cronJob))
+                {
+                    _logger.LogWarning("cron {CronJob} has no job left to run, queued its next job", cronJob.Id);
+                    cronJob.LastTimeJobSynced = SystemDateTime.UtcNow; //(also the version check)
+                }
+                else
+                {
+                    skip++;
+                }
             }
 
             try

@@ -214,6 +214,7 @@ public class InMemorySession : ISession
     {
         var results = GetEntities<CronJob>()
             .Where(x => x.LastTimeJobSynced == DateTime.MinValue.ToUniversalTime())
+            .OrderBy(x => x.Id)
             .Skip(skip)
             .Take(take);
 

@@ -231,6 +231,7 @@ public class Session : ISession
     {
         var items = await _dbContext.CronJobs
             .Where(x=> x.LastTimeJobSynced <= DateTime.MinValue)
+            .OrderBy(x => x.Id)
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);
