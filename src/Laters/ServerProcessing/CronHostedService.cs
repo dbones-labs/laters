@@ -8,7 +8,7 @@ using Laters.Infrastructure;
 /// <summary>
 /// this is to ensure that the CronJobs have and instance of a job.
 /// </summary>
-public class EnsureJobInstancesForCron
+public class EnsureJobInstancesForCron : IDisposable
 {
     readonly LeaderContext _leaderContext;
     readonly IServiceProvider _serviceProvider;
@@ -37,7 +37,7 @@ public class EnsureJobInstancesForCron
         var trigger = new TimeTrigger(TimeSpan.FromSeconds(_configuration.CheckDatabaseInSeconds));
 
         _populateLambda =
-            new ContinuousLambda(nameof(EnsureJobInstances), async () => await EnsureJobInstances(), trigger);
+            new ContinuousLambda(nameof(EnsureJobInstances), async () => await EnsureJobInstances(), trigger, logger: _logger);
     }
 
 
@@ -78,5 +78,13 @@ public class EnsureJobInstancesForCron
 
         } while (cronJobs.Count != 0);
 
+    }
+
+    /// <summary>
+    /// stops the loop (it would otherwise outlive a disposed host)
+    /// </summary>
+    public void Dispose()
+    {
+        _populateLambda.Dispose();
     }
 }

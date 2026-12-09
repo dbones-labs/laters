@@ -59,7 +59,7 @@ public class JobWorkerQueue : IDisposable
         _populateTrigger = populateTrigger;
 
         _populateLambda =
-            new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger);
+            new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger, logger: _logger);
     }
 
     /// <summary>

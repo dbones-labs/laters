@@ -59,3 +59,11 @@ This solutions is designed for niche situations (massive performance), where one
 
 - blue - Leader
 - green - Worker
+
+## When the storage fails.
+
+The leader runs a few loops (electing the leader, polling for jobs, creating the jobs for the crons, reading the metrics). An error in one of them, for example the database failing over or refusing connections (`53300 too many clients`), does not stop it. The error is logged (`{Lambda} failed ({Failures} in a row), trying again in {Delay}`), the loop waits 1 second, then 2, 4, 8 ... up to 30 seconds while the errors continue (so a database which is down is not hammered), and the first call which works returns it to its normal pace. Stopping the host stops the loops at once, also while they wait.
+
+With the in process client (`UseInProcessClient`) a job which fails is logged and is retried according to its [retries](../processing/retries.md), it does not stop the leader's loop.
+
+A leader whose polls keep failing stays the leader: it keeps renewing its lease (which only needs the leader record) and keeps trying. If the database is unreachable, the lease is not renewed either and another node takes over.

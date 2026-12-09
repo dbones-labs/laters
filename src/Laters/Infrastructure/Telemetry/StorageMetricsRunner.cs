@@ -9,7 +9,7 @@ using Laters.ServerProcessing.Triggers;
 /// <summary>
 /// we will use this class to control how we get the metrics from the storage
 /// </summary>
-public class StorageMetricsRunner
+public class StorageMetricsRunner : IDisposable
 {
     readonly IServiceProvider _serviceProvider;
     readonly LeaderContext _leaderContext;
@@ -34,8 +34,8 @@ public class StorageMetricsRunner
 
         _serviceProvider = serviceProvider;
         _leaderContext = leaderContext;
-        _populateCountersLambda = new ContinuousLambda(nameof(Scan), async () => await Scan(), getMetricsTrigger);
         _logger = logger;
+        _populateCountersLambda = new ContinuousLambda(nameof(Scan), async () => await Scan(), getMetricsTrigger, logger: _logger);
 
         Ready = new List<Measurement<long>>();
         Scheduled = new List<Measurement<long>>();
@@ -77,6 +77,14 @@ public class StorageMetricsRunner
         Ready = ready.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
         Scheduled = scheduled.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
         Deadlettered = deadlettered.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
+    }
+
+    /// <summary>
+    /// stops the loop (it would otherwise outlive a disposed host)
+    /// </summary>
+    public void Dispose()
+    {
+        _populateCountersLambda.Dispose();
     }
 
     /// <summary>

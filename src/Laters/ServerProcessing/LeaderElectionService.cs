@@ -37,7 +37,7 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
 
         var timeTrigger = new TimeTrigger(TimeSpan.FromSeconds(configuration.CheckLeaderInSeconds));
         
-        _electServer = new ContinuousLambda(nameof(ElectLeader), async () => await ElectLeader(), timeTrigger);
+        _electServer = new ContinuousLambda(nameof(ElectLeader), async () => await ElectLeader(), timeTrigger, logger: _logger);
     }
     
     /// <summary>
