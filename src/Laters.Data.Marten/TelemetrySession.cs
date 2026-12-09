@@ -21,66 +21,66 @@ public class TelemetrySession : ITelemetrySession
     }
 
     ///<inheritdoc/>
-    public Task<List<JobCounter>> GetDeadletterJobs()
+    public async Task<List<JobCounter>> GetDeadletterJobs()
     {
-        //need to replace with a native sql query
-        var jobTypes = _querySession.Query<Job>().Select(x => x.JobType).Distinct();
+        //need to replace with a native sql query (Marten 9 only supports asynchronous data access)
+        var jobTypes = await _querySession.Query<Job>().Select(x => x.JobType).Distinct().ToListAsync();
 
         List<JobCounter> counters = new();
 
         foreach (var jobType in jobTypes)
         {
-            var count = _querySession.Query<Job>()
+            var count = await _querySession.Query<Job>()
                 .Where(x => x.JobType == jobType)
                 .Where(x => x.DeadLettered)
-                .Count();
+                .CountAsync();
 
             counters.Add(new() { Count = count, JobType = jobType });
         }
 
-        return Task.FromResult(counters);
+        return counters;
     }
 
     ///<inheritdoc/>
-    public Task<List<JobCounter>> GetReadyJobs()
+    public async Task<List<JobCounter>> GetReadyJobs()
     {
-        //need to replace with a native sql query
-        var jobTypes = _querySession.Query<Job>().Select(x => x.JobType).Distinct();
+        //need to replace with a native sql query (Marten 9 only supports asynchronous data access)
+        var jobTypes = await _querySession.Query<Job>().Select(x => x.JobType).Distinct().ToListAsync();
 
         List<JobCounter> counters = new();
 
         foreach (var jobType in jobTypes)
         {
-            var count = _querySession.Query<Job>()
+            var count = await _querySession.Query<Job>()
                 .Where(x => x.JobType == jobType)
                 .Where(x => x.ScheduledFor <= SystemDateTime.UtcNow)
                 .Where(x => !x.DeadLettered)
-                .Count();
+                .CountAsync();
 
             counters.Add(new() { Count = count, JobType = jobType });
         }
 
-        return Task.FromResult(counters);
+        return counters;
     }
 
     ///<inheritdoc/>
-    public Task<List<JobCounter>> GetScheduledJobs()
+    public async Task<List<JobCounter>> GetScheduledJobs()
     {
-        //need to replace with a native sql query
-        var jobTypes = _querySession.Query<Job>().Select(x => x.JobType).Distinct();
+        //need to replace with a native sql query (Marten 9 only supports asynchronous data access)
+        var jobTypes = await _querySession.Query<Job>().Select(x => x.JobType).Distinct().ToListAsync();
 
         List<JobCounter> counters = new();
 
         foreach (var jobType in jobTypes)
         {
-            var count = _querySession.Query<Job>()
+            var count = await _querySession.Query<Job>()
                 .Where(x => x.JobType == jobType)
                 .Where(x => !x.DeadLettered)
-                .Count();
+                .CountAsync();
 
             counters.Add(new() { Count = count, JobType = jobType });
         }
 
-        return Task.FromResult(counters);
+        return counters;
     }
 }
