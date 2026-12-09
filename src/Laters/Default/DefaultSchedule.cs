@@ -75,6 +75,8 @@ public class DefaultSchedule : IAdvancedSchedule
             Cron = cron,
             MaxRetries = delivery.MaxRetries,
             TimeToLiveInSeconds = delivery.TimeToLiveInSeconds,
+            RetryInitialDelayInSeconds = delivery.RetryInitialDelayInSeconds,
+            RetryMaxDelayInSeconds = delivery.RetryMaxDelayInSeconds,
             WindowName = delivery.WindowName ?? LatersConstants.GlobalTumbler,
             IsGlobal = isGlobal
         };
@@ -136,6 +138,8 @@ public class DefaultSchedule : IAdvancedSchedule
             ScheduledFor = options.ScheduleFor,
             MaxRetries = delivery.MaxRetries,
             TimeToLiveInSeconds = delivery.TimeToLiveInSeconds,
+            RetryInitialDelayInSeconds = delivery.RetryInitialDelayInSeconds,
+            RetryMaxDelayInSeconds = delivery.RetryMaxDelayInSeconds,
             WindowName = windowName,
             TraceId = activity?.Id
         };

@@ -42,6 +42,8 @@ public class CronJob : JobBase
             Headers = Headers,
             ParentCron = Id,
             TimeToLiveInSeconds = TimeToLiveInSeconds,
+            RetryInitialDelayInSeconds = RetryInitialDelayInSeconds,
+            RetryMaxDelayInSeconds = RetryMaxDelayInSeconds,
             WindowName = WindowName
         };
     }

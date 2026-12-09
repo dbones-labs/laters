@@ -57,7 +57,8 @@ export default defineConfig({
               { text: 'Minimal Api', link: '/processing/minimal-api' }
             ]
           },
-          { text: 'Custom Actions', link: '/processing/custom-actions' }
+          { text: 'Custom Actions', link: '/processing/custom-actions' },
+          { text: 'Retries', link: '/processing/retries' }
         ]
       },
       {

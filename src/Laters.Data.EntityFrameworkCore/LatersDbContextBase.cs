@@ -51,6 +51,10 @@ public abstract class LatersDbContextBase : DbContext
             .Property(p => p.Revision)
             .IsConcurrencyToken();
 
+        // the per job retry overrides are not mapped, so existing schemas need no migration
+        modelBuilder.Entity<Job>().Ignore(x => x.RetryInitialDelayInSeconds);
+        modelBuilder.Entity<Job>().Ignore(x => x.RetryMaxDelayInSeconds);
+
         modelBuilder.Entity<CronJob>()
             .Property(x => x.Id)
             .HasValueGenerator<StringIdGenerator>()
@@ -59,6 +63,9 @@ public abstract class LatersDbContextBase : DbContext
         modelBuilder.Entity<CronJob>()
             .Property(p => p.Revision)
             .IsConcurrencyToken();
+
+        modelBuilder.Entity<CronJob>().Ignore(x => x.RetryInitialDelayInSeconds);
+        modelBuilder.Entity<CronJob>().Ignore(x => x.RetryMaxDelayInSeconds);
 
         modelBuilder.Entity<Leader>()
             .Property(x => x.Id)

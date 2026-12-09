@@ -43,6 +43,8 @@ public class GlobalScheduleCronProxy : IScheduleCron
             cronJob.Cron = cron;
             cronJob.MaxRetries = delivery.MaxRetries;
             cronJob.TimeToLiveInSeconds = delivery.TimeToLiveInSeconds;
+            cronJob.RetryInitialDelayInSeconds = delivery.RetryInitialDelayInSeconds;
+            cronJob.RetryMaxDelayInSeconds = delivery.RetryMaxDelayInSeconds;
             cronJob.WindowName = delivery.WindowName ?? LatersConstants.GlobalTumbler;
             cronJob.IsGlobal = true;
         };

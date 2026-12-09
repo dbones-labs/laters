@@ -1,5 +1,6 @@
 namespace Laters.ClientProcessing.Middleware;
 
+using Configuration;
 using Data;
 using Dbones.Pipes;
 using Infrastructure;
@@ -12,22 +13,45 @@ using Models;
 /// <typeparam name="T">the job type</typeparam>
 public class FailureAction<T> : IProcessAction<T>
 {
-    static Random _random = new();
-    
     readonly IServiceProvider _serviceProvider;
+    readonly LatersConfiguration _configuration;
+    readonly RetryBackoff _retryBackoff;
     readonly ILogger<FailureAction<T>> _logger;
 
     /// <summary>
     /// this is the catch all error handler, where we handle if we requeue
     /// </summary>
     /// <param name="serviceProvider">scoped ioc provider</param>
+    /// <param name="configuration">the laters configuration, for the retry back off</param>
+    /// <param name="retryBackoff">calculates when the job is retried</param>
+    /// <param name="logger">well its a logger that we will use</param>
+    public FailureAction(
+        IServiceProvider serviceProvider,
+        LatersConfiguration configuration,
+        RetryBackoff retryBackoff,
+        ILogger<FailureAction<T>> logger)
+    {
+        _serviceProvider = serviceProvider;
+        _configuration = configuration;
+        _retryBackoff = retryBackoff;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// this is the catch all error handler, where we handle if we requeue
+    /// (resolves the configuration and the retry back off from the provider)
+    /// </summary>
+    /// <param name="serviceProvider">scoped ioc provider</param>
     /// <param name="logger">well its a logger that we will use</param>
     public FailureAction(
         IServiceProvider serviceProvider,
         ILogger<FailureAction<T>> logger)
+        : this(
+            serviceProvider,
+            serviceProvider.GetService<LatersConfiguration>() ?? new LatersConfiguration(),
+            serviceProvider.GetService<RetryBackoff>() ?? new RetryBackoff(),
+            logger)
     {
-        _serviceProvider = serviceProvider;
-        _logger = logger;
     }
     
     /// <inheritdoc />
@@ -52,8 +76,9 @@ public class FailureAction<T> : IProcessAction<T>
             var job = await session.GetById<Job>(context.JobId)
                       ?? throw new JobNotFoundException(context.JobId);
             
+            var now = SystemDateTime.UtcNow;
             job.Attempts++;
-            job.LastAttempted = SystemDateTime.UtcNow;
+            job.LastAttempted = now;
             
             if (job.Attempts > job.MaxRetries)
             {
@@ -63,9 +88,12 @@ public class FailureAction<T> : IProcessAction<T>
             }
             else
             {
-                var exponent = job.Attempts * _random.Next(300, 350);
-                var ts = TimeSpan.FromTicks(exponent);
-                job.ScheduledFor = SystemDateTime.UtcNow.Add(ts);
+                var delay = _retryBackoff.NextDelay(
+                    job.Attempts,
+                    _configuration.Retry,
+                    job.RetryInitialDelayInSeconds,
+                    job.RetryMaxDelayInSeconds);
+                job.ScheduledFor = now.Add(delay);
                 
                 _logger.Requeueing(job.Attempts, job.ScheduledFor);
             }

@@ -26,6 +26,18 @@ public abstract class JobBase : Entity
     public virtual int? TimeToLiveInSeconds { get; set; } = 10000;
     
     /// <summary>
+    /// overrides <see cref="Configuration.RetryConfiguration.InitialDelayInSeconds"/> for this job, null uses the configuration
+    /// </summary>
+    /// <remarks>not stored by the Entity Framework provider (it needs a migration), which always uses the configuration</remarks>
+    public virtual double? RetryInitialDelayInSeconds { get; set; }
+
+    /// <summary>
+    /// overrides <see cref="Configuration.RetryConfiguration.MaxDelayInSeconds"/> for this job, null uses the configuration
+    /// </summary>
+    /// <remarks>not stored by the Entity Framework provider (it needs a migration), which always uses the configuration</remarks>
+    public virtual double? RetryMaxDelayInSeconds { get; set; }
+
+    /// <summary>
     /// the job payload which the <see cref="IJobHandler{T}"/> will be provided to process with.
     /// </summary>
     [Required(AllowEmptyStrings = false)]

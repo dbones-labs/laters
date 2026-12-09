@@ -17,4 +17,16 @@ public class QualityDelivery
     /// will default to the global rate limit.
     /// </summary>
     public string? WindowName { get; set; }
+
+    /// <summary>
+    /// overrides <see cref="Configuration.RetryConfiguration.InitialDelayInSeconds"/> for this job,
+    /// null (the default) uses the configuration
+    /// </summary>
+    public double? RetryInitialDelayInSeconds { get; set; }
+
+    /// <summary>
+    /// overrides <see cref="Configuration.RetryConfiguration.MaxDelayInSeconds"/> for this job,
+    /// null (the default) uses the configuration
+    /// </summary>
+    public double? RetryMaxDelayInSeconds { get; set; }
 }

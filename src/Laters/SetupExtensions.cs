@@ -153,6 +153,7 @@ public static class SetupExtensions
         collection.TryAddSingleton<StorageMetricsRunner>();
         collection.TryAddSingleton(latersConfiguration);
         collection.TryAddSingleton<ICrontab, DefaultCrontab>();
+        collection.TryAddSingleton<RetryBackoff>();
         
         //api
         collection.TryAddScoped<IAdvancedSchedule, DefaultSchedule>();
