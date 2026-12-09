@@ -42,6 +42,8 @@ A job created by a CRON gets the `MaxRetries` (and retry delays) of the CRON.
 
 If a CRON has no job left to run (an older version did not create the next job when a job was dead-lettered, or the job was deleted by hand), the leader creates one when it starts leading, and then every 5 minutes. It is due at the next occurrence of the CRON: occurrences which were missed are not run. This looks at every CRON, so a CRON must not be left without a job in order to pause it: use `ForgetAboutAllOfIt` to stop one.
 
+A CRON has one chain of jobs. The job which follows a job has an id which comes from the CRON and that job (the same on every run), so when a job is run twice (a dispatch which was repeated, see the lease in the [architecture](../overview/architecture.md)) both runs store the same next job: one next job for each occurrence, not two chains. If a CRON does have more than one live job (a second chain, left by an older version, or by two leaders which both gave it a job), the leader (when it starts leading and every 5 minutes, as above) keeps the job which is due first and removes the others, and logs a warning `cron ... has ... live jobs`. A job whose CRON has been removed (`ForgetAboutAllOfIt` without removing the jobs) runs its handler once and completes, with a warning, and no next job.
+
 ## ForgetAboutIt - Removing the CRON
 
 > [!NOTE]

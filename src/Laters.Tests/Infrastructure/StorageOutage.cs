@@ -70,6 +70,18 @@ public class StorageOutage
             return _inner.GetGlobalCronJobsWithOutJob(skip, take, cancellationToken);
         }
 
+        public Task<IEnumerable<CronJob>> GetCronJobsWithDuplicateLiveJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+        {
+            Gate(true);
+            return _inner.GetCronJobsWithDuplicateLiveJobs(skip, take, cancellationToken);
+        }
+
+        public Task<List<Job>> GetLiveJobsOfCron(string cronJobId, CancellationToken cancellationToken = default)
+        {
+            Gate(true);
+            return _inner.GetLiveJobsOfCron(cronJobId, cancellationToken);
+        }
+
         public Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
         {
             Gate(true);

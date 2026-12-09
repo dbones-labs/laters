@@ -33,9 +33,27 @@ public class CronJob : JobBase
     /// <returns>the next job to run</returns>
     public virtual Job GetNextJob(ICrontab crontab)
     {
+        return GetNextJob(crontab, EntityIdGenerator.NewId());
+    }
+
+    /// <summary>
+    /// creates the job which follows a job of this <see cref="CronJob"/> which has completed (or was dead lettered). Its id comes
+    /// from the cron and the completed job: when the same job is run twice (a dispatch which was repeated, see the lease in the
+    /// architecture) both runs store the SAME next job, so there is one next job for each occurrence, not two chains.
+    /// </summary>
+    /// <param name="crontab">the instance of the Crontab to use</param>
+    /// <param name="completedJobId">the id of the job which is done</param>
+    /// <returns>the next job to run</returns>
+    public virtual Job GetNextJobAfter(ICrontab crontab, string completedJobId)
+    {
+        return GetNextJob(crontab, EntityIdGenerator.IdFor($"{Id}\n{completedJobId}"));
+    }
+
+    Job GetNextJob(ICrontab crontab, string id)
+    {
         return new Job()
         {
-            Id = EntityIdGenerator.NewId(),
+            Id = id,
             ScheduledFor = crontab.Next(Cron),
             JobType = JobType,
             Payload = Payload,

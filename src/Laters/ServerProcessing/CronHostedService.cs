@@ -78,7 +78,13 @@ public class EnsureJobInstancesForCron : IDisposable
         }
 
         await EnsureJobInstancesForNewCrons();
+
+        var now = SystemDateTime.UtcNow;
+        if (_lastLookForCronsWithoutAJob is { } last && now - last < HealInterval) return;
+        _lastLookForCronsWithoutAJob = now;
+
         await EnsureJobInstancesForCronsWithoutAJobLeft();
+        await RemoveDuplicateJobsOfCrons();
     }
 
     async Task EnsureJobInstancesForNewCrons()
@@ -110,10 +116,6 @@ public class EnsureJobInstancesForCron : IDisposable
     /// </summary>
     async Task EnsureJobInstancesForCronsWithoutAJobLeft()
     {
-        var now = SystemDateTime.UtcNow;
-        if (_lastLookForCronsWithoutAJob is { } last && now - last < HealInterval) return;
-        _lastLookForCronsWithoutAJob = now;
-
         List<CronJob> cronJobs;
         do
         {
@@ -139,6 +141,48 @@ public class EnsureJobInstancesForCron : IDisposable
                 return;
             }
         } while (cronJobs.Count != 0);
+    }
+
+    /// <summary>
+    /// a cron which has more than one live job (a second chain, from a dispatch which was repeated or two leaders which both gave
+    /// it a job) keeps only the job which is due first: the others are removed. Two instances doing this at once cannot both
+    /// succeed (the cron is saved with the jobs: the second save fails with a <see cref="ConcurrencyException"/>).
+    /// </summary>
+    async Task RemoveDuplicateJobsOfCrons()
+    {
+        //(a page is empty once its crons are repaired; the number of rounds is bounded in case a storage never repairs them)
+        for (var round = 0; round < 100; round++)
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var session = scope.ServiceProvider.GetRequiredService<Data.ISession>();
+            var cronJobs = (await session.GetCronJobsWithDuplicateLiveJobs(0, 50)).ToList();
+            if (cronJobs.Count == 0) return;
+
+            foreach (var cronJob in cronJobs)
+            {
+                var live = await session.GetLiveJobsOfCron(cronJob.Id);
+                if (live.Count < 2) continue;
+
+                var keep = live[0];
+                var remove = live.Skip(1).ToList();
+                _logger.LogWarning(
+                    "cron {CronJob} has {Count} live jobs, keeping {Kept} (due {Due}) and removing {Removed}",
+                    cronJob.Id, live.Count, keep.Id, keep.ScheduledFor, string.Join(", ", remove.Select(x => x.Id)));
+
+                foreach (var job in remove) session.Delete<Job>(job.Id);
+                cronJob.LastTimeJobSynced = SystemDateTime.UtcNow; //(also the version check)
+            }
+
+            try
+            {
+                await session.SaveChanges();
+            }
+            catch (ConcurrencyException)
+            {
+                _logger.LogInformation("another instance has repaired the jobs of the crons, nothing to do");
+                return;
+            }
+        }
     }
 
     /// <summary>

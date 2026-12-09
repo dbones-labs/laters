@@ -125,7 +125,7 @@ public class FailureAction<T> : IProcessAction<T>
                 return;
             }
 
-            var next = cronJob.GetNextJob(crontab);
+            var next = cronJob.GetNextJobAfter(crontab, job.Id);
             session.Store(next);
             _logger.LogInformation("dead lettered job {JobId}, parent cron job {CronJob}, new job {NewJob}", job.Id, cronJob.Id, next.Id);
         }

@@ -16,7 +16,22 @@ public static class EntityIdGenerator
     /// <returns>a 22 character, url safe, unique id</returns>
     public static string NewId()
     {
-        var encoded = Convert.ToBase64String(Guid.NewGuid().ToByteArray())
+        return Encode(Guid.NewGuid().ToByteArray());
+    }
+
+    /// <summary>
+    /// create the id which always comes from the same seed: the same seed gives the same id, whoever asks and whenever
+    /// </summary>
+    /// <param name="seed">what the id stands for (e.g. the cron and the job it follows)</param>
+    /// <returns>a 22 character, url safe id (the first 16 bytes of the SHA-256 of the seed)</returns>
+    public static string IdFor(string seed)
+    {
+        return Encode(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(seed)).AsSpan(0, 16).ToArray());
+    }
+
+    static string Encode(byte[] bytes)
+    {
+        var encoded = Convert.ToBase64String(bytes)
             .Replace("/", "_")
             .Replace("+", "-");
 

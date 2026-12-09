@@ -58,7 +58,7 @@ public class CronAction<T> : IProcessAction<T>
             return;
         }
 
-        var nextJob = cronJob.GetNextJob(_crontab);
+        var nextJob = cronJob.GetNextJobAfter(_crontab, job.Id);
         
         _session.Store(nextJob);
         

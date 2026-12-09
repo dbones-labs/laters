@@ -45,6 +45,32 @@ public interface ISession
     public Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// get the cron jobs which have more than one live job (waiting, retrying or being processed): a cron which was given a second
+    /// chain of jobs (a dispatch which was repeated, two leaders which both gave it a job). Each one would run on every occurrence for
+    /// good. As with <see cref="GetCronJobsWithoutLiveJob"/> the cron jobs are loaded by the session before the jobs are looked
+    /// at, so saving a change to one of them fails with a <see cref="ConcurrencyException"/> when another instance has changed it.
+    /// </summary>
+    /// <remarks>
+    /// the default implementation finds none (a third-party session which does not implement it never repairs a cron)
+    /// </remarks>
+    /// <param name="skip">the number of rows to skip</param>
+    /// <param name="take">the number of rows to take</param>
+    /// <param name="cancellationToken">cancellation token</param>
+    public Task<IEnumerable<CronJob>> GetCronJobsWithDuplicateLiveJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Enumerable.Empty<CronJob>());
+
+    /// <summary>
+    /// get the live jobs of a cron job (not dead lettered), the one which is due first first (then by id)
+    /// </summary>
+    /// <remarks>
+    /// the default implementation finds none
+    /// </remarks>
+    /// <param name="cronJobId">the id of the cron job</param>
+    /// <param name="cancellationToken">cancellation token</param>
+    public Task<List<Job>> GetLiveJobsOfCron(string cronJobId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new List<Job>());
+
+    /// <summary>
     /// gets next set the jobs to be processed
     /// </summary>
     /// <param name="rateLimitNames">the window names which are open to process, to filter for</param>
