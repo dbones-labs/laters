@@ -125,8 +125,14 @@ public class FailureAction<T> : IProcessAction<T>
                 return;
             }
 
-            var next = cronJob.GetNextJobAfter(crontab, job.Id);
-            session.Store(next);
+            //(the next job can already be there: the dead letter is saved all the same)
+            var (next, outcome) = await NextJobOfCron.Ensure(session, cronJob, crontab, job.Id);
+            if (outcome == NextJobOutcome.AlreadyThere)
+            {
+                _logger.LogInformation("dead lettered job {JobId}, parent cron job {CronJob}, its next job {NewJob} already exists: nothing to store", job.Id, cronJob.Id, next.Id);
+                return;
+            }
+
             _logger.LogInformation("dead lettered job {JobId}, parent cron job {CronJob}, new job {NewJob}", job.Id, cronJob.Id, next.Id);
         }
         catch (Exception exception)

@@ -58,10 +58,18 @@ public class CronAction<T> : IProcessAction<T>
             return;
         }
 
-        var nextJob = cronJob.GetNextJobAfter(_crontab, job.Id);
-        
-        _session.Store(nextJob);
-        
+        //(the next job can already be there: that is not an error, the handler has run and this job completes)
+        var (nextJob, outcome) = await NextJobOfCron.Ensure(_session, cronJob, _crontab, job.Id, context.CancellationToken);
+
+        if (outcome == NextJobOutcome.AlreadyThere)
+        {
+            _logger.LogInformation("Completed job {completedJob}, parent cron job {parentCronJob}, its next job {newJob} already exists: nothing to store",
+                context.JobId,
+                cronJob.Id,
+                nextJob.Id);
+            return;
+        }
+
         _logger.LogInformation("Completed job {completedJob}, parent cron job {parentCronJob}, new job {newJob}",
             context.JobId,
             cronJob.Id,

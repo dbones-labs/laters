@@ -190,17 +190,19 @@ public class EnsureJobInstancesForCron : IDisposable
 
     /// <summary>
     /// a cron which has more than one live job (a second chain, from a dispatch which was repeated or two leaders which both gave
-    /// it a job) keeps only the job which is due first: the others are removed. Two instances doing this at once cannot both
+    /// it a job) keeps only the job which is due first: the others are removed, if they are not due yet (see below). Two instances doing this at once cannot both
     /// succeed (the cron is saved with the jobs: the second save fails with a <see cref="ConcurrencyException"/>).
     /// </summary>
     async Task RemoveDuplicateJobsOfCrons()
     {
-        //(a page is empty once its crons are repaired; the number of rounds is bounded in case a storage never repairs them)
+        //(a page is empty once its crons are repaired; the number of rounds is bounded in case a storage never repairs them;
+        //a cron which was left alone, because its extra jobs are due, is still in the list: it is skipped)
+        var skip = 0;
         for (var round = 0; round < 100; round++)
         {
             using var scope = _serviceProvider.CreateScope();
             var session = scope.ServiceProvider.GetRequiredService<Data.ISession>();
-            var cronJobs = (await session.GetCronJobsWithDuplicateLiveJobs(0, 50)).ToList();
+            var cronJobs = (await session.GetCronJobsWithDuplicateLiveJobs(skip, 50)).ToList();
             if (cronJobs.Count == 0) return;
 
             foreach (var cronJob in cronJobs)
@@ -208,10 +210,21 @@ public class EnsureJobInstancesForCron : IDisposable
                 var live = await session.GetLiveJobsOfCron(cronJob.Id);
                 if (live.Count < 2) continue;
 
+                //Nothing marks a job as sent to a worker, so a job which is DUE may be running right now: it is never removed
+                //(removing it would not stop it, and its completion would store a second next job). Only a job which is not due yet
+                //cannot have been sent. Two jobs which are both due are both kept: each stores its own next job when it completes,
+                //and the next pass removes the later of those, which is not due.
+                var now = SystemDateTime.UtcNow;
                 var keep = live[0];
-                var remove = live.Skip(1).ToList();
+                var remove = live.Skip(1).Where(x => x.ScheduledFor > now).ToList();
+                if (remove.Count == 0)
+                {
+                    skip++;
+                    continue;
+                }
+
                 _logger.LogWarning(
-                    "cron {CronJob} has {Count} live jobs, keeping {Kept} (due {Due}) and removing {Removed}",
+                    "cron {CronJob} has {Count} live jobs, keeping {Kept} (due {Due}) and removing {Removed} (not due yet)",
                     cronJob.Id, live.Count, keep.Id, keep.ScheduledFor, string.Join(", ", remove.Select(x => x.Id)));
 
                 foreach (var job in remove) session.Delete<Job>(job.Id);
