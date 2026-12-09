@@ -22,6 +22,9 @@ class When_the_host_is_stopped_and_started_again
     static DefaultHostedService _hosted = null!;
     static CountingTumbler _tumbler = null!;
     static bool _processedAfterTheRestart;
+    static StorageFailures _storage = null!;
+    static int _pollsBefore;
+    static int _pollsAfter;
 
     class CountingTumbler : ITumbler
     {
@@ -55,9 +58,11 @@ class When_the_host_is_stopped_and_started_again
 
     Establish context = async () =>
     {
+        _storage = new StorageFailures();
         _testServer = new DefaultTestServer();
         _testServer.OverrideServices(services =>
         {
+            _storage.Apply(services);
             services.AddSingleton<DefaultTumbler>();
             services.AddSingleton<ITumbler>(sp => _tumbler = new CountingTumbler(sp.GetRequiredService<DefaultTumbler>()));
         });
@@ -72,9 +77,19 @@ class When_the_host_is_stopped_and_started_again
 
     Because of = async () =>
     {
+        //the polls in 4 seconds (one a second)
+        var before = _storage.Polls;
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        _pollsBefore = _storage.Polls - before;
+
         await _hosted.StopAsync(CancellationToken.None);
         await _hosted.StartAsync(CancellationToken.None);
         await Rig.Wait(() => _testServer.Leader.IsLeader, TimeSpan.FromSeconds(15));
+
+        //(a loop which was not stopped is still there, and the one which was started is a second one)
+        before = _storage.Polls;
+        await Task.Delay(TimeSpan.FromSeconds(4));
+        _pollsAfter = _storage.Polls - before;
 
         await _testServer.InScope(schedule => schedule.ForLater(new Hello { Name = "after the restart" }));
         _processedAfterTheRestart = await Rig.TryWait(() => _testServer.Monitor.NumberOfCallTicksFor<HelloJobHandler>() == 1, TimeSpan.FromSeconds(15)) == null;
@@ -85,6 +100,9 @@ class When_the_host_is_stopped_and_started_again
 
     It should_start_it_again = () =>
         PAssert.IsTrue(() => _tumbler.Initialized == 2);
+
+    It should_poll_as_often_after_the_restart_as_before = () =>
+        PAssert.IsTrue(() => _pollsBefore >= 2 && _pollsAfter <= _pollsBefore + 2);
 
     It should_process_jobs_after_the_restart = () =>
         PAssert.IsTrue(() => _processedAfterTheRestart);

@@ -16,6 +16,12 @@ public class LeaseStore
     public volatile bool Partitioned;
 
     long _lastLeaderSaveTicks;
+    int _leaderSaves;
+
+    /// <summary>
+    /// how often this node has written the leader record
+    /// </summary>
+    public int LeaderSaves => Volatile.Read(ref _leaderSaves);
 
     /// <summary>
     /// when (the clock of this process) the last write of the leader record from this node ended
@@ -100,7 +106,11 @@ public class LeaseStore
         public async Task SaveChanges(CancellationToken cancellationToken = default)
         {
             await _inner.SaveChanges(cancellationToken);
-            if (_readTheLeader) Interlocked.Exchange(ref _store._lastLeaderSaveTicks, DateTime.UtcNow.Ticks);
+            if (_readTheLeader)
+            {
+                Interlocked.Exchange(ref _store._lastLeaderSaveTicks, DateTime.UtcNow.Ticks);
+                Interlocked.Increment(ref _store._leaderSaves);
+            }
         }
 
         public void Dispose()
