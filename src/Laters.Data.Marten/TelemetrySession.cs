@@ -91,6 +91,14 @@ public class TelemetrySession : ITelemetrySession
     }
 
     /// <summary>
+    /// the connection the job table is read on: the one Marten gives its read (query) sessions, so a read preference of the
+    /// application (<c>MultiHostSettings.ReadSessionPreference</c>, for example a standby) is respected. (The connection of a
+    /// store without a usage, and the <c>Connection</c> of a query session, are the primary's.)
+    /// </summary>
+    protected virtual NpgsqlConnection CreateReadConnection() =>
+        _querySession.DocumentStore.Storage.Database.CreateConnection(global::Marten.Storage.ConnectionUsage.Read);
+
+    /// <summary>
     /// run the query which reads the job table (once for each call of <see cref="GetJobCounts"/>)
     /// </summary>
     /// <param name="sql">the query, its parameter is <c>@now</c></param>
@@ -99,7 +107,7 @@ public class TelemetrySession : ITelemetrySession
     protected virtual async Task<List<(string? JobType, int State, long Count)>> ReadCounts(string sql, DateTime now)
     {
         //(Marten's advanced sql reads a text column as a document, so this is plain Npgsql on a connection of the store)
-        await using var connection = _querySession.DocumentStore.Storage.Database.CreateConnection();
+        await using var connection = CreateReadConnection();
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
