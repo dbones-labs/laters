@@ -24,47 +24,36 @@ public class TelemetrySession : ITelemetrySession
     }
 
     ///<inheritdoc/>
-    public Task<List<JobCounter>> GetDeadletterJobs()
-    {
-        var counters = _store.Data.Values
-            .Where(x => x is Job job && job.DeadLettered)
-            .Cast<Job>()
-            .GroupBy(x => x.JobType)
-            .Select(x => new JobCounter()
-            {
-                JobType = x.Key,
-                Count = x.Count()
-            }).ToList();
-        return Task.FromResult(counters);
-    }
+    public async Task<List<JobCounter>> GetDeadletterJobs() => (await GetJobCounts()).Deadlettered;
 
     ///<inheritdoc/>
-    public Task<List<JobCounter>> GetReadyJobs()
-    {
-        var counters = _store.Data.Values
-            .Where(x => x is Job job && job.ScheduledFor <= SystemDateTime.UtcNow && !job.DeadLettered)
-            .Cast<Job>()    
-            .GroupBy(x => x.JobType)
-            .Select(x => new JobCounter()
-            {
-                JobType = x.Key,
-                Count = x.Count()
-            }).ToList();
-        return Task.FromResult(counters);
-    }
+    public async Task<List<JobCounter>> GetReadyJobs() => (await GetJobCounts()).Ready;
 
     ///<inheritdoc/>
-    public Task<List<JobCounter>> GetScheduledJobs()
+    public async Task<List<JobCounter>> GetScheduledJobs() => (await GetJobCounts()).Scheduled;
+
+    ///<inheritdoc/>
+    public Task<JobCounts> GetJobCounts()
     {
-        var counters = _store.Data.Values
-            .Where(x => x is Job job && !job.DeadLettered)
-            .Cast<Job>()
+        var now = SystemDateTime.UtcNow;
+        var rows = _store.Data.Values
+            .OfType<Job>()
             .GroupBy(x => x.JobType)
-            .Select(x => new JobCounter()
+            .Select(x => new
             {
                 JobType = x.Key,
-                Count = x.Count()
+                Ready = x.Count(j => !j.DeadLettered && j.ScheduledFor <= now),
+                Scheduled = x.Count(j => !j.DeadLettered),
+                Dead = x.Count(j => j.DeadLettered)
             }).ToList();
-        return Task.FromResult(counters);
+
+        var counts = new JobCounts
+        {
+            Ready = rows.Select(x => new JobCounter { JobType = x.JobType, Count = x.Ready }).ToList(),
+            Scheduled = rows.Select(x => new JobCounter { JobType = x.JobType, Count = x.Scheduled }).ToList(),
+            Deadlettered = rows.Select(x => new JobCounter { JobType = x.JobType, Count = x.Dead }).ToList()
+        };
+
+        return Task.FromResult(counts);
     }
 }

@@ -30,6 +30,23 @@ There are a few metrics collected inside the `laters` library
 | laters.jobs.deadletter     | `gauge`     | number of jobs that are deadlettered              |
 | laters.process_time        | `histogram` | time to process the message                       |
 
+#### The job gauges
+
+`laters.jobs.ready`, `laters.jobs.scheduled` and `laters.jobs.deadletter` are filled by the leader, which counts the jobs for each job type with **one query** that reads the whole job table (there is no index for it). On a table with hundreds of thousands of jobs (dead lettered jobs are not deleted, so it only grows) that is seconds of database time every time, so:
+
+- `CheckTelemetryInSeconds` (default 15) is the wait between two reads, counted from the end of the previous one, so two reads never run at once. The minimum is 5: a smaller value stops the application at start-up (`InvalidTelemetryConfigurationException`), as 0 would read the table back to back.
+- `EnableStorageMetrics` (default `true`) turns the reads off. The three gauges then report nothing.
+- the reading runs in its own loop: a slow or failing read does not delay the poll for jobs. A failing read is logged and tried again, see [when the storage fails](../overview/architecture.md).
+
+```json
+{
+  "Laters": {
+    "EnableStorageMetrics": true,
+    "CheckTelemetryInSeconds": 60
+  }
+}
+```
+
 ### Code
 
 Collect Metrics using the OpenTelemetry library, and export them via Prometheus

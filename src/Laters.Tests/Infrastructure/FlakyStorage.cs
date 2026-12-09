@@ -32,6 +32,11 @@ public class StorageFailures
     public int CronScansFailed;
     public int CronScansAfterTheLastFailure;
     public int MetricScans;
+    public int MetricScansInFlight;
+    public int MostMetricScansInFlight;
+
+    /// <summary>how long each metrics scan takes (a slow database)</summary>
+    public TimeSpan MetricScanTakes = TimeSpan.Zero;
     public int MetricScansFailed;
     public int MetricScansAfterTheLastFailure;
     public int SessionsCreated;
@@ -169,10 +174,25 @@ public class FlakyTelemetrySession : ITelemetrySession, IDisposable
 
     public void Dispose() => Interlocked.Increment(ref _failures.SessionsDisposed);
 
-    public Task<List<JobCounter>> GetReadyJobs()
+    public async Task<List<JobCounter>> GetReadyJobs()
     {
-        _failures.MetricScan();
-        return Task.FromResult(new List<JobCounter>());
+        var inFlight = Interlocked.Increment(ref _failures.MetricScansInFlight);
+        try
+        {
+            int most;
+            while (inFlight > (most = Volatile.Read(ref _failures.MostMetricScansInFlight)))
+            {
+                Interlocked.CompareExchange(ref _failures.MostMetricScansInFlight, inFlight, most);
+            }
+
+            _failures.MetricScan();
+            if (_failures.MetricScanTakes > TimeSpan.Zero) await Task.Delay(_failures.MetricScanTakes);
+            return new List<JobCounter>();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _failures.MetricScansInFlight);
+        }
     }
 
     public Task<List<JobCounter>> GetScheduledJobs() => Task.FromResult(new List<JobCounter>());
