@@ -11,6 +11,10 @@ public class QualityDelivery
     /// the maximum time we have in order to have completed the job
     /// (do not confuse with a timeout)
     /// </summary>
+    /// <remarks>
+    /// stored with the job, but not acted on: Laters does not delete or dead-letter a job when this time has passed
+    /// (a job which is being retried is kept until it succeeds or is dead-lettered by <see cref="MaxRetries"/>)
+    /// </remarks>
     public int? TimeToLiveInSeconds { get; set; } = 300;
     
     /// <summary>

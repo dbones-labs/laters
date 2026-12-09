@@ -136,6 +136,9 @@ public static class SetupExtensions
         //apply the changes to the IoC
         configure?.Invoke(setup);
 
+        //a retry which waits something other than what is written in the configuration is only found in production
+        latersConfiguration.Retry.Validate();
+
         //let's try and be helpful
         if (string.IsNullOrWhiteSpace(setup.Configuration.WorkerEndpoint))
         {

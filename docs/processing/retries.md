@@ -33,6 +33,16 @@ With the defaults (before jitter):
 - the default `MaxRetries` (3): the job is dead-lettered after about 35 seconds of retries.
 - `MaxRetries = 15`: the job is dead-lettered after about 6 hours 25 minutes of retries (at least about 5 hours 8 minutes with the most jitter).
 
+## When the retry runs
+
+A retry is an update of the stored job (its `ScheduledFor` moves), not a new job. The Postgres notification (see [Postgres notification](../storage/postgres-notification.md)) is triggered by an insert only, so it does **not** wake the leader for a retry: a retry runs at the first poll after it is due, so it runs up to `CheckDatabaseInSeconds` (default 3) after its delay. The effect on the delay:
+
+- the shortest useful retry delay is about `CheckDatabaseInSeconds`: a retry which is due sooner than the next poll still waits for the poll, so `InitialDelayInSeconds = 1` with the default poll retries after about 1 to 3 seconds, not after 1 second.
+
+## Time to live
+
+`TimeToLiveInSeconds` (on `QualityDelivery`) is stored with the job, but Laters does not act on it: no job is deleted or dead-lettered because this time has passed. A job which keeps failing is kept, and retried after its back off, until it succeeds or has failed more than `MaxRetries` times.
+
 ## Configuration
 
 `RetryConfiguration`, under `Retry` in the Laters configuration:
@@ -53,6 +63,8 @@ With the defaults (before jitter):
   }
 }
 ```
+
+The settings are checked when the application starts: a setting which cannot be used (a negative or non numeric delay, a `MaxDelayInSeconds` of 0 or less, a `MinDelayInSeconds` more than `MaxDelayInSeconds`, a `Multiplier` below 1, a `JitterFactor` outside 0 to 1) throws an `InvalidRetryConfigurationException` which names every such setting and its value, the application does not start. (The delays stored with a job are not checked then, an unusable one is replaced with a safe value, because a failure must always be recorded.)
 
 ```csharp
 builder.WebHost.ConfigureLaters("Laters", (context, setup) =>

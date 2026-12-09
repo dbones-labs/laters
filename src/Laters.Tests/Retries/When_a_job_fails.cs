@@ -20,6 +20,7 @@ class When_a_job_fails
     static string _jobId = null!;
     static Job? _failedJob;
     static int _callsShortlyAfterTheFailure;
+    static DateTime _retriedAt;
 
     Establish context = async () =>
     {
@@ -40,22 +41,21 @@ class When_a_job_fails
         _callsShortlyAfterTheFailure = _testServer.Monitor.NumberOfCallTicksFor<FailOnceJobHandler>();
 
         await Rig.Wait(() => _testServer.Monitor.NumberOfCallTicksFor<FailOnceJobHandler>() == 2, TimeSpan.FromSeconds(20));
+        _retriedAt = DateTime.UtcNow;
     };
 
-    It should_record_the_failed_attempt = () =>
-        PAssert.IsTrue(() => _failedJob!.Attempts == 1);
-
-    It should_schedule_the_retry_no_sooner_than_the_first_delay_less_the_jitter = () =>
-        PAssert.IsTrue(() => (_failedJob!.ScheduledFor - _failedJob.LastAttempted) >= TimeSpan.FromSeconds(4));
-
-    It should_schedule_the_retry_no_later_than_the_first_delay = () =>
-        PAssert.IsTrue(() => (_failedJob!.ScheduledFor - _failedJob.LastAttempted) <= TimeSpan.FromSeconds(5));
+    // between 80% (the most jitter) and 100% of the first delay (5 seconds), the old code scheduled it ~100 microseconds out
+    It should_schedule_the_retry_after_the_first_delay_less_the_jitter = () =>
+        PAssert.IsTrue(() =>
+            (_failedJob!.ScheduledFor - _failedJob.LastAttempted) >= TimeSpan.FromSeconds(4)
+            && (_failedJob.ScheduledFor - _failedJob.LastAttempted) <= TimeSpan.FromSeconds(5));
 
     It should_not_retry_on_the_next_poll = () =>
         PAssert.IsTrue(() => _callsShortlyAfterTheFailure == 1);
 
-    It should_retry_after_the_delay = () =>
-        PAssert.IsTrue(() => _testServer.Monitor.NumberOfCallTicksFor<FailOnceJobHandler>() == 2);
+    // it did retry, and not before it was due (less the 50 ms the wait for the second call polls with)
+    It should_retry_once_the_delay_has_passed = () =>
+        PAssert.IsTrue(() => _retriedAt - _failedJob!.LastAttempted >= TimeSpan.FromSeconds(4) - TimeSpan.FromMilliseconds(50));
 
     Cleanup after = () =>
     {

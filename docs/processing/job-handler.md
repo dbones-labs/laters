@@ -154,7 +154,7 @@ one another according to registration order.
 The adapter resolves the dispatcher in the job's scope and forwards the job cancellation
 token. Laters still applies its tracing, failure handling, persistence, cron and custom
 actions around dispatch. Only the actions in `setup.Dispatcher.Actions` run inside that pipeline.
-Handler exceptions propagate to Laters' retry handling. Request results are discarded;
+Handler exceptions propagate to Laters' [retry handling](./retries.md). Request results are discarded;
 use `Unit` for commands without a result.
 
 Laters registers its own scoped `LatersDispatcher`, with a separate pipeline configuration.
