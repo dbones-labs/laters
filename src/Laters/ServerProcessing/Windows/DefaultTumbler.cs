@@ -49,6 +49,16 @@ public class DefaultTumbler : IDisposable, ITumbler
     }
 
     /// <inheritdoc />
+    public void Stop()
+    {
+        _globalWindow.Stop();
+        foreach (var namedWindow in _namedWindows)
+        {
+            namedWindow.Value.Stop();
+        }
+    }
+
+    /// <inheritdoc/>
     public bool AreWeOkToProcessThisWindow(string windowName)
     {
         if (_globalWindow.ReachedMax) return false;

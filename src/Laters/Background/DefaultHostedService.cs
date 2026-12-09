@@ -65,8 +65,8 @@ public class DefaultHostedService : IHostedService
     ///<inheritdoc/>
     /// <remarks>
     /// stops the loops of the leader (the election, the poll, the crons and the metrics): the node stops leading and gives its
-    /// lease up, so another node does not wait for it to run out. A call which is running ends by itself. (The clean up of the
-    /// windows of the throttle, in memory, stops when the container is disposed.)
+    /// lease up, so another node does not wait for it to run out. A call which is running ends by itself. The clean up of the
+    /// windows of the throttle stops too, and starts again (once) with <c>StartAsync</c>.
     /// </remarks>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
@@ -84,5 +84,6 @@ public class DefaultHostedService : IHostedService
         _jobWorkerQueue.Dispose();
         _storageMetricsRunner.Dispose();
         _ensureJobInstancesForCron.Dispose();
+        _defaultTumbler.Stop();
     }
 }

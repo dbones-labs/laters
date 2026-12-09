@@ -79,7 +79,7 @@ What an outage looks like, and what to alert on (the numbers are those of a 5 mi
 
 Alert on the Error lines `{Lambda} failed (` and `{Lambda} is still failing (` of all four loops, and clear the alert per loop on its `{Lambda} works again`. That closes at the right time for both kinds of outage (a loop which stopped because the node stepped down stays open until the node leads and works again). `No longer leader` without a following `Promoted to leader` is the other signal for a node which has lost its lease; one a day is a slow renewal, see the lease below.
 
-Stopping the host (`StopAsync`) stops the loops of the leader (the election, the poll, the crons and the metrics, also while they wait) and gives the lease up, so that another node leads without waiting for it to run out. A call which is running at that moment ends by itself. (The windows of the throttle only stop when the container is disposed.) Disposing the components stops the loops too, and is safe to do twice.
+Stopping the host (`StopAsync`) stops the loops of the leader (the election, the poll, the crons and the metrics, also while they wait) and gives the lease up, so that another node leads without waiting for it to run out. A call which is running at that moment ends by itself. The clean up of the windows of the throttle stops too; `StartAsync` starts it again (one loop for each window, however often the host is started). Disposing the components stops the loops too, and is safe to do twice.
 
 With the in process client (`UseInProcessClient`) a job which fails is logged and is retried according to its [retries](../processing/retries.md), it does not stop the leader's loop.
 
