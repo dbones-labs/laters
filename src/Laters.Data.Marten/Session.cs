@@ -52,7 +52,7 @@ public class Session : ISession
             .Where(x => x.ScheduledFor <= SystemDateTime.UtcNow)
             .Where(x => !x.DeadLettered)
             .Where(x => !rateLimitNames.Contains(x.WindowName))
-            .OrderByDescending(x => x.ScheduledFor)
+            .OrderBy(x => x.ScheduledFor) // oldest due first, so a backlog does not starve its oldest jobs
             .Skip(skip)
             .Take(take)
             .Select(x => new Candidate()
