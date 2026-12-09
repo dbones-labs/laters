@@ -19,3 +19,10 @@ public class CapturingLogger : ILogger
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
         Entries.Enqueue((logLevel, exception, formatter(state, exception)));
 }
+
+/// <summary>
+/// a <see cref="CapturingLogger"/> for a component which asks the container for its <c>ILogger&lt;T&gt;</c>
+/// </summary>
+public class CapturingLogger<T> : CapturingLogger, ILogger<T>
+{
+}
