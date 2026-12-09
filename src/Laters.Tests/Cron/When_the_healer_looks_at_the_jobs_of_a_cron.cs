@@ -299,7 +299,8 @@ class When_a_broken_cron_stays_in_the_lists_of_the_cron_pass
         CountedJobHandler.Reset();
         _seed = new DefaultTestServer(role: Roles.Worker);
         await _seed.Setup();
-        var never = DateTime.MinValue.ToUniversalTime();
+        //(a new cron: not synced yet. Not MinValue.ToUniversalTime(), which is a few minutes after it on a machine whose time zone is not UTC)
+        var never = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
         var yesterday = DateTime.UtcNow.AddDays(-1);
 
         CronJob Cron(string name, string cron, DateTime synced)
