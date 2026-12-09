@@ -262,6 +262,7 @@ class When_a_broken_cron_stays_in_the_lists_of_the_cron_pass
     static readonly Dictionary<string, List<Job>> _jobs = new();
     static int _withoutLiveJobScans;
     static int _duplicateScans;
+    static readonly StorageFailures _storage = new();
 
     class CrontabWhichThrows : ICrontab
     {
@@ -276,7 +277,7 @@ class When_a_broken_cron_stays_in_the_lists_of_the_cron_pass
 
     class CountingSession : FlakySession
     {
-        public CountingSession(ISession inner) : base(inner, new StorageFailures())
+        public CountingSession(ISession inner) : base(inner, _storage)
         {
         }
 
@@ -357,7 +358,7 @@ class When_a_broken_cron_stays_in_the_lists_of_the_cron_pass
         PAssert.IsTrue(() => _jobs["hold-e"].Live() == 2);
 
     It should_not_ask_for_the_same_page_for_ever = () =>
-        PAssert.IsTrue(() => _withoutLiveJobScans < 60 && _duplicateScans < 20);
+        PAssert.IsTrue(() => _storage.CronScans < 60 && _withoutLiveJobScans < 60 && _duplicateScans < 20);
 
     Cleanup after = () =>
     {
