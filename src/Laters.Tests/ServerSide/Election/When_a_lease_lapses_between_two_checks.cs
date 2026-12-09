@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging;
 using PowerAssert;
 
 /// <summary>
-/// a renewal which takes longer than the lease lets it lapse, and the next check renews it: the leader did not lead in between,
-/// and the logs say so (they used to be silent: it was only told when a check ended without a lease)
+/// the election is held up for longer than the leader acts on a lease, and the next check renews it: the leader did not lead in
+/// between, and the logs say so (they used to be silent: it was only told when a check ended without a lease)
 /// </summary>
 [Tags("correctness")]
 [Subject("election")]
@@ -36,8 +36,8 @@ class When_a_lease_lapses_between_two_checks
 
     Because of = async () =>
     {
-        //the leader record is read after 5.5 s (the lease: 5 s, acting for 4 s)
-        _store.StallNextRead(TimeSpan.FromSeconds(5.5));
+        //nothing is renewed for 5.5 s (the lease: 5 s, acting for 4 s)
+        _store.StallAfterTheNextCheck(TimeSpan.FromSeconds(5.5));
         await Rig.TryWait(() => _log.Entries.Any(e => e.Message.StartsWith("No longer leader")), TimeSpan.FromSeconds(15));
         _leadsAgain = await Rig.TryWait(() => _testServer.Leader.IsLeader, TimeSpan.FromSeconds(15)) == null;
     };

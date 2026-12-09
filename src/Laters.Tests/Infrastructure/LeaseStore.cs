@@ -16,11 +16,18 @@ public class LeaseStore
     public volatile bool Partitioned;
 
     int _stallNextReadInMilliseconds;
+    int _stallAfterTheNextCheckInMilliseconds;
 
     /// <summary>
     /// the next read of the leader record takes this long (once): a busy database, a long pause
     /// </summary>
     public void StallNextRead(TimeSpan time) => Interlocked.Exchange(ref _stallNextReadInMilliseconds, (int)time.TotalMilliseconds);
+
+    /// <summary>
+    /// the election is held up for this long (once) after the next check has ended, before the following one starts: a long
+    /// garbage collection, a process which is not scheduled. Nothing is read or written meanwhile.
+    /// </summary>
+    public void StallAfterTheNextCheck(TimeSpan time) => Interlocked.Exchange(ref _stallAfterTheNextCheckInMilliseconds, (int)time.TotalMilliseconds);
 
     public void Apply(IServiceCollection services)
     {
@@ -29,10 +36,11 @@ public class LeaseStore
         services.AddScoped<ISession>(sp => new LeaseStoreSession(sp.GetRequiredService<Laters.Data.Marten.Session>(), this));
     }
 
-    class LeaseStoreSession : ISession
+    class LeaseStoreSession : ISession, IDisposable
     {
         readonly ISession _inner;
         readonly LeaseStore _store;
+        bool _readTheLeader;
 
         public LeaseStoreSession(ISession inner, LeaseStore store)
         {
@@ -47,6 +55,7 @@ public class LeaseStore
 
             if (typeof(T) == typeof(Leader))
             {
+                _readTheLeader = true;
                 var stall = Interlocked.Exchange(ref _store._stallNextReadInMilliseconds, 0);
                 if (stall > 0) await Task.Delay(stall, cancellationToken);
             }
@@ -73,5 +82,13 @@ public class LeaseStore
         public void DeleteOrphan(string cronName) => _inner.DeleteOrphan(cronName);
 
         public Task SaveChanges(CancellationToken cancellationToken = default) => _inner.SaveChanges(cancellationToken);
+
+        public void Dispose()
+        {
+            //(the election's scope is disposed when its check has ended)
+            if (!_readTheLeader) return;
+            var stall = Interlocked.Exchange(ref _store._stallAfterTheNextCheckInMilliseconds, 0);
+            if (stall > 0) Thread.Sleep(stall);
+        }
     }
 }
