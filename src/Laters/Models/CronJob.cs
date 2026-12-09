@@ -1,6 +1,7 @@
 ﻿namespace Laters.Models;
 
 using System.ComponentModel.DataAnnotations;
+using Infrastructure;
 using Infrastructure.Cron;
 
 /// <summary>
@@ -34,6 +35,7 @@ public class CronJob : JobBase
     {
         return new Job()
         {
+            Id = EntityIdGenerator.NewId(),
             ScheduledFor = crontab.Next(Cron),
             JobType = JobType,
             Payload = Payload,

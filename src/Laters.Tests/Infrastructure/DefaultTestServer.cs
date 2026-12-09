@@ -35,6 +35,7 @@ public class DefaultTestServer : IDisposable, IAsyncDisposable
     Action<WebHostBuilderContext, Setup> _configureLaters;
     Action<IApplicationBuilder>? _minimalApiConfigure;
     Action<IApplicationBuilder>? _configure;
+    Func<IServiceProvider, Task>? _beforeStart;
     
     //TestServer? _testServer;
     WebApplication _server;
@@ -241,6 +242,12 @@ public class DefaultTestServer : IDisposable, IAsyncDisposable
         _configure?.Invoke(_server);
         _minimalApiConfigure?.Invoke(_server);
 
+        // application code that runs after the host is built and before it starts (i.e. seeding in Program.cs)
+        if (_beforeStart is not null)
+        {
+            await _beforeStart(_server.Services);
+        }
+
         // Wait for hosted services, including Marten identity registration, before scheduling jobs.
         await _server.StartAsync();
 
@@ -277,6 +284,15 @@ public class DefaultTestServer : IDisposable, IAsyncDisposable
     public void MinimalApi(Action<IApplicationBuilder> configure)
     {
         _minimalApiConfigure = configure;
+    }
+
+    /// <summary>
+    /// run code after the host has been built, but before it (and its hosted services) has started
+    /// </summary>
+    /// <param name="action">the code to run, with the root service provider</param>
+    public void BeforeStart(Func<IServiceProvider, Task> action)
+    {
+        _beforeStart = action;
     }
 
     /// <summary>

@@ -129,6 +129,7 @@ public class DefaultSchedule : IAdvancedSchedule
         
         var job = new Job()
         {
+            Id = EntityIdGenerator.NewId(),
             Payload = JsonSerializer.Serialize(jobPayload),
             JobType = jobType,
             Headers = options.Headers,
