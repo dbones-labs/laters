@@ -153,8 +153,13 @@ public class Setup
     /// <summary>
     /// this is where we can setup the middleware processing of any job
     /// </summary>
-    public ClientActions ClientActions { get; set; }
+    public ClientActions ClientActions { get; set; } = new();
     
+    /// <summary>
+    /// Configures actions for the Laters dispatcher independently of the application's Pipes dispatcher.
+    /// </summary>
+    public Dbones.Pipes.Dispatch.PipelineOptions Dispatcher { get; } = new();
+
     /// <summary>
     /// mainly used the find if the type implements <see cref="jobHandlerType"/> and what the type it is against.
     /// </summary>

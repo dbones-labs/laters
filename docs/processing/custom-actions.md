@@ -55,16 +55,11 @@ It also allows you to stop the execution of the rest of the downstream pipeline 
 
 ### IoC registration.
 
-> [!IMPORTANT]
-> you are required to register the type directly, not against an interface.
-
-> [!NOTE]
-> The `Scope` is up to you, select the correct one.
-
-You are required to tell the IoC container of the type, so it can apply dependency injection correctly.
+Laters registers types added to `setup.ClientActions.CustomActions` as scoped services.
+To use another lifetime, register the concrete action type before `ConfigureLaters`:
 
 ```csharp
-collection.TryAddScoped(typeof(EpicAction<>));
+collection.AddTransient(typeof(EpicAction<>));
 ```
 
 ### Inform the pipeline of this action.

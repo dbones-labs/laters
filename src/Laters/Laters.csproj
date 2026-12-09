@@ -23,7 +23,7 @@
 
     <ItemGroup>
 
-      <PackageReference Include="Dbones.Pipes" Version="1.0.5" />
+      <PackageReference Include="Dbones.Pipes" Version="2.0.0" />
 
       <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
 

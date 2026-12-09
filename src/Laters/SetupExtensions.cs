@@ -204,7 +204,18 @@ public static class SetupExtensions
         collection.TryAddSingleton<MinimalMapper>();
         collection.AddScoped<MinimalDelegator>();
         
-        collection.TryAddSingleton<ClientActions>();
+        collection.AddSingleton(setup.ClientActions);
+        foreach (var action in setup.ClientActions.CustomActions)
+        {
+            collection.TryAddScoped(action);
+        }
+        collection.TryAddSingleton(new LatersDispatcherConfiguration(setup.Dispatcher));
+        collection.TryAddSingleton(typeof(LatersInvocationPipeline<,>));
+        collection.TryAddScoped<LatersDispatcher>();
+        foreach (var action in setup.Dispatcher.Actions)
+        {
+            collection.TryAddScoped(action);
+        }
         collection.TryAddSingleton(typeof(IProcessJobMiddleware<>), typeof(ProcessJobMiddleware<>));
         collection.TryAddSingleton<JobDelegates>(_ => new JobDelegates(collection));
         

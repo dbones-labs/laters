@@ -35,6 +35,13 @@ public class UsePostgresNotification : SetupBase
     /// </summary>
     public int MaxRetryDelaySeconds { get; set; } = 60;
 
+    /// <summary>
+    /// How long to wait after a notification before waking the leader to look for jobs. The default is 0 (wake immediately).
+    /// Set this (for example 50 to 250) when jobs are read from a streaming replica, so the replica has
+    /// replayed the insert before the leader looks; a job the replica still does not have is picked up by the next poll.
+    /// </summary>
+    public int WakeDelayMilliseconds { get; set; }
+
     protected internal override void Apply(IServiceCollection collection)
     {
         if (ConnectionStringFactory is null)
@@ -51,6 +58,11 @@ public class UsePostgresNotification : SetupBase
         {
             throw new InvalidOperationException(
                 $"{nameof(MaxRetryDelaySeconds)} must be greater than or equal to a positive {nameof(InitialRetryDelaySeconds)}.");
+        }
+
+        if (WakeDelayMilliseconds < 0)
+        {
+            throw new InvalidOperationException($"{nameof(WakeDelayMilliseconds)} must be zero or greater.");
         }
 
         collection.AddSingleton(this);

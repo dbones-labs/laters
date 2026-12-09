@@ -113,11 +113,33 @@ internal sealed class PostgresNotificationHostedService : BackgroundService
             return;
         }
 
-        connection.Notification += (_, _) =>
+        // the delayed wake stops with this listener (shutdown, lost leadership or a failed connection)
+        using var listening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var wake = new DelayedWake(_setup.WakeDelayMilliseconds, () =>
         {
             if (_leaderContext.IsLeader)
             {
                 _populateTrigger.Notify();
+            }
+        });
+
+        try
+        {
+            await ListenUntilNotLeader(connection, wake, listening.Token);
+        }
+        finally
+        {
+            listening.Cancel();
+        }
+    }
+
+    async Task ListenUntilNotLeader(NpgsqlConnection connection, DelayedWake wake, CancellationToken cancellationToken)
+    {
+        connection.Notification += (_, _) =>
+        {
+            if (_leaderContext.IsLeader)
+            {
+                wake.Request(cancellationToken);
             }
         };
 

@@ -24,7 +24,7 @@ using System.Diagnostics.Metrics;
 using Marten.Linq.SqlGeneration.Filters;
 using Microsoft.AspNetCore.Connections;
 
-public class DefaultTestServer : IDisposable
+public class DefaultTestServer : IDisposable, IAsyncDisposable
 {
     readonly Roles _role;
     readonly TestData _data;
@@ -38,8 +38,7 @@ public class DefaultTestServer : IDisposable
     
     //TestServer? _testServer;
     WebApplication _server;
-
-    Task? _runningTask = null;
+    bool _disposed;
 
     static Random _random = new();
     
@@ -50,7 +49,7 @@ public class DefaultTestServer : IDisposable
         _role = role;
         _data = data;
         AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-        Port = port == 0 ? _random.Next(5001, 5500) : port;
+        Port = port == 0 ? GetAvailablePort() : port;
         TestNumber = _random.Next(1, 999_999);
 
         _defaultConfigureLaters = (context, setup) =>
@@ -71,6 +70,13 @@ public class DefaultTestServer : IDisposable
         {
             app.UseLaters();
         };
+    }
+
+    static int GetAvailablePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     public HttpClient Client { get; private set; }
@@ -229,13 +235,8 @@ public class DefaultTestServer : IDisposable
         _configure?.Invoke(_server);
         _minimalApiConfigure?.Invoke(_server);
 
-        //we do not want to be blocking
-        _runningTask = Task.Run(() =>
-        {
-             _server.Run();
-             Console.WriteLine("stopped");
-        });
-        await Task.Delay(100); //but we will allow a tiny bit of time to setup
+        // Wait for hosted services, including Marten identity registration, before scheduling jobs.
+        await _server.StartAsync();
 
         //_testServer = new TestServer(builder);
 
@@ -294,9 +295,23 @@ public class DefaultTestServer : IDisposable
         };
     }
 
-    public void Dispose()
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public async ValueTask DisposeAsync()
     {
-        _server?.SafeDispose();
+        if (_disposed) return;
+        _disposed = true;
+        if (_server is null) return;
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await _server.StopAsync(timeout.Token);
+        }
+        finally
+        {
+            await _server.DisposeAsync();
+        }
     }
 
     #region DoNotUse

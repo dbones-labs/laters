@@ -39,7 +39,7 @@ public class ClientActions
     public Type QueueNextAction { get; set; } = typeof(CronAction<>);
 
     /// <summary>
-    /// any and all custom actions (applied 4th and onwards, in order)
+    /// any and all custom actions (applied after QueueNextAction, in order)
     /// </summary>
     public List<Type> CustomActions { get; set; } = new();
 
