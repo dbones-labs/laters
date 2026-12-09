@@ -161,7 +161,13 @@ public class DefaultTestServer : IDisposable, IAsyncDisposable
             }
             Console.WriteLine($"PG_HOST: {pgHost}");
 
-            ConnectionString = $"host={pgHost};database=laters;password=ABC123!!;username=application";
+            var pgDatabase = Environment.GetEnvironmentVariable("PG_DATABASE");
+            if (string.IsNullOrWhiteSpace(pgDatabase))
+            {
+                pgDatabase = "laters";
+            }
+
+            ConnectionString = $"host={pgHost};database={pgDatabase};password=ABC123!!;username=application";
             config.Connection(ConnectionString);
 
             config.AutoCreateSchemaObjects = AutoCreate.All;
