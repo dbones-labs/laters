@@ -1,5 +1,6 @@
 ﻿namespace Laters.ServerProcessing;
 
+using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Triggers;
 
@@ -9,7 +10,10 @@ using Triggers;
 /// <remarks>
 /// the loop survives any exception from the function (or the trigger): it is logged, the loop waits for an
 /// exponential back off (<see cref="ErrorDelay"/>, so a database which is down is not hammered) and carries on.
-/// only the cancellation token (or <see cref="Dispose"/>) stops it.
+/// only the cancellation token (or <see cref="Dispose"/>, <see cref="StopAsync"/>) stops it.
+/// <br />a failure which goes on is not logged every time (an hour of a database which is down would be hundreds of errors, each
+/// with a stack trace): the first failure is logged as an error with its exception, then one line each
+/// <see cref="DefaultSummaryInterval"/> says it is still failing, and one line says how long it lasted when it is over.
 /// </remarks>
 public class ContinuousLambda : IDisposable
 {
@@ -23,12 +27,23 @@ public class ContinuousLambda : IDisposable
     /// </summary>
     public static readonly TimeSpan DefaultMaxErrorDelay = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// the default time between two lines about a failure which goes on
+    /// </summary>
+    public static readonly TimeSpan DefaultSummaryInterval = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// the longest wait <c>Task.Delay</c> accepts (a little less than 49.7 days)
+    /// </summary>
+    const double LongestDelayInMilliseconds = uint.MaxValue - 1.0;
+
     readonly string _name; // for debug purposes
     readonly Func<Task> _func;
     readonly ITrigger _trigger;
     readonly ILogger _logger;
     readonly TimeSpan _errorDelay;
     readonly TimeSpan _maxErrorDelay;
+    readonly TimeSpan _summaryInterval;
     bool _initialWait;
     bool _isRunning;
     Task? _backgroundWorker;
@@ -43,7 +58,8 @@ public class ContinuousLambda : IDisposable
     /// <param name="runAtStart">if to kick off when we start the the lambda, before the trigger is invoked</param>
     /// <param name="logger">where a failure of the function is logged (null: not logged)</param>
     /// <param name="errorDelay">how long to wait after the first failure, each failure in a row doubles it (default <see cref="DefaultErrorDelay"/>)</param>
-    /// <param name="maxErrorDelay">the longest wait after a failure (default <see cref="DefaultMaxErrorDelay"/>)</param>
+    /// <param name="maxErrorDelay">the longest wait after a failure (default <see cref="DefaultMaxErrorDelay"/>); never more than about 49 days</param>
+    /// <param name="summaryInterval">the time between two lines about a failure which goes on (default <see cref="DefaultSummaryInterval"/>)</param>
     public ContinuousLambda(
         string name,
         Func<Task> func,
@@ -51,7 +67,8 @@ public class ContinuousLambda : IDisposable
         bool runAtStart = true,
         ILogger? logger = null,
         TimeSpan? errorDelay = null,
-        TimeSpan? maxErrorDelay = null)
+        TimeSpan? maxErrorDelay = null,
+        TimeSpan? summaryInterval = null)
     {
         _name = name;
         _func = func;
@@ -60,6 +77,7 @@ public class ContinuousLambda : IDisposable
         _logger = logger ?? NullLogger.Instance;
         _errorDelay = errorDelay ?? DefaultErrorDelay;
         _maxErrorDelay = maxErrorDelay ?? DefaultMaxErrorDelay;
+        _summaryInterval = summaryInterval ?? DefaultSummaryInterval;
     }
 
     /// <summary>
@@ -86,19 +104,21 @@ public class ContinuousLambda : IDisposable
     /// <param name="failuresInARow">1 for the first failure</param>
     /// <param name="errorDelay">the wait after the first failure</param>
     /// <param name="maxErrorDelay">the longest wait</param>
-    /// <returns>errorDelay * 2^(failuresInARow - 1), never more than maxErrorDelay</returns>
+    /// <returns>errorDelay * 2^(failuresInARow - 1), never more than maxErrorDelay, and never more than a delay can be (about 49 days)</returns>
     public static TimeSpan ErrorDelay(int failuresInARow, TimeSpan errorDelay, TimeSpan maxErrorDelay)
     {
         var first = Math.Max(errorDelay.TotalMilliseconds, 0);
         var max = Math.Max(maxErrorDelay.TotalMilliseconds, 0);
         var exponential = first * Math.Pow(2, Math.Clamp(failuresInARow, 1, 62) - 1);
-        return TimeSpan.FromMilliseconds(Math.Min(exponential, max));
+        return TimeSpan.FromMilliseconds(Math.Min(Math.Min(exponential, max), LongestDelayInMilliseconds));
     }
 
     async Task Do(CancellationToken stop)
     {
         bool IsRunning() => _isRunning && !stop.IsCancellationRequested;
         var failuresInARow = 0;
+        long failingSince = 0;
+        long lastLogged = 0;
 
         while (IsRunning())
         {
@@ -112,7 +132,16 @@ public class ContinuousLambda : IDisposable
                 }
 
                 await _func();
-                failuresInARow = 0;
+                if (failuresInARow > 0)
+                {
+                    _logger.LogInformation(
+                        "{Lambda} works again after {Failures} failures in a row over {Elapsed}",
+                        _name,
+                        failuresInARow,
+                        Stopwatch.GetElapsedTime(failingSince));
+                    failuresInARow = 0;
+                }
+
                 await _trigger.Wait(stop);
             }
             catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -126,12 +155,28 @@ public class ContinuousLambda : IDisposable
                 //if it did nothing would restart it and (on the leader) all the jobs would stop being processed.
                 failuresInARow++;
                 var delay = ErrorDelay(failuresInARow, _errorDelay, _maxErrorDelay);
-                _logger.LogError(
-                    exception,
-                    "{Lambda} failed ({Failures} in a row), trying again in {Delay}",
-                    _name,
-                    failuresInARow,
-                    delay);
+                var now = Stopwatch.GetTimestamp();
+                if (failuresInARow == 1)
+                {
+                    failingSince = lastLogged = now;
+                    _logger.LogError(
+                        exception,
+                        "{Lambda} failed ({Failures} in a row), trying again in {Delay}",
+                        _name,
+                        failuresInARow,
+                        delay);
+                }
+                else if (Stopwatch.GetElapsedTime(lastLogged, now) >= _summaryInterval)
+                {
+                    lastLogged = now;
+                    _logger.LogError(
+                        "{Lambda} is still failing ({Failures} in a row over {Elapsed}), trying again in {Delay}, the last error: {Error}",
+                        _name,
+                        failuresInARow,
+                        Stopwatch.GetElapsedTime(failingSince, now),
+                        delay,
+                        exception.Message);
+                }
 
                 try
                 {
@@ -142,6 +187,25 @@ public class ContinuousLambda : IDisposable
                     return;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// stop the loop and wait for it to end (a call which is running is not interrupted, the loop ends when it is done)
+    /// </summary>
+    /// <param name="cancellationToken">how long to wait</param>
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        Dispose();
+        if (_backgroundWorker is null) return;
+
+        try
+        {
+            await _backgroundWorker.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            //we were not willing to wait any longer
         }
     }
 

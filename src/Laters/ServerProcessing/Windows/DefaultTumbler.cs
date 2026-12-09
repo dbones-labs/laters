@@ -8,11 +8,13 @@ public class DefaultTumbler : IDisposable, ITumbler
 {
     readonly ManualTrigger _trigger = new ();
 
+    readonly ILogger? _logger;
     Window _globalWindow = new();
     Dictionary<string, Window> _namedWindows = new ();
 
-    public DefaultTumbler(LatersConfiguration configuration)
+    public DefaultTumbler(LatersConfiguration configuration, ILogger<DefaultTumbler>? logger = null)
     {
+        _logger = logger;
         var maxWindowConfig = configuration.Windows[LatersConstants.GlobalTumbler];
         _globalWindow.MaxCount = maxWindowConfig.Max;
         _globalWindow.Span = TimeSpan.FromSeconds(maxWindowConfig.SizeInSeconds);
@@ -39,10 +41,10 @@ public class DefaultTumbler : IDisposable, ITumbler
     /// <inheritdoc />
     public void Initialize(CancellationToken cancellationToken)
     {
-        _globalWindow.Initialize(cancellationToken);
+        _globalWindow.Initialize(cancellationToken, _logger);
         foreach (var namedWindow in _namedWindows)
         {
-            namedWindow.Value.Initialize(cancellationToken);
+            namedWindow.Value.Initialize(cancellationToken, _logger);
         }
     }
 

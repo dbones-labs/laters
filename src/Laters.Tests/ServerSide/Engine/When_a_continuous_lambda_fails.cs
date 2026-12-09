@@ -4,6 +4,7 @@ using Laters.ServerProcessing;
 using Laters.ServerProcessing.Triggers;
 using Laters.Tests.Infrastructure;
 using Machine.Specifications;
+using Microsoft.Extensions.Logging;
 using PowerAssert;
 
 /// <summary>
@@ -47,8 +48,12 @@ class When_a_continuous_lambda_fails
     It should_call_the_function_again_after_each_failure = () =>
         PAssert.IsTrue(() => _calls.Count >= 8);
 
-    It should_log_each_failure_with_its_exception = () =>
-        PAssert.IsTrue(() => _logger.Entries.Count(e => e.Exception is InvalidOperationException) == 3);
+    // 3 failures in a row are one outage: one error, with the exception. (see When_a_continuous_lambda_keeps_failing)
+    It should_log_the_first_failure_with_its_exception = () =>
+        PAssert.IsTrue(() => _logger.Entries.Count(e => e.Level == LogLevel.Error && e.Exception is InvalidOperationException) == 1);
+
+    It should_say_when_it_works_again = () =>
+        PAssert.IsTrue(() => _logger.Entries.Count(e => e.Level == LogLevel.Information && e.Message.Contains("works again after 3 failures")) == 1);
 
     // the delays are 100 ms, 200 ms (then the function works)
     It should_wait_after_the_first_failure = () =>

@@ -32,8 +32,8 @@ public class StorageMetricsRunner : IDisposable
         LeaderContext leaderContext,
         ILogger<StorageMetricsRunner> logger)
     {
-        //the minimum is checked at start-up (LatersConfiguration.ValidateTelemetry), this keeps a runner built by hand safe too
-        var seconds = Math.Max(configuration.CheckTelemetryInSeconds, LatersConfiguration.MinimumCheckTelemetryInSeconds);
+        //the minimum is checked at start-up (LatersConfiguration.ValidateTelemetry), this keeps a runner built by hand from reading back to back
+        var seconds = Math.Max(configuration.CheckTelemetryInSeconds, 1);
         var getMetricsTrigger = new TimeTrigger(TimeSpan.FromSeconds(seconds));
 
         _enabled = configuration.EnableStorageMetrics;

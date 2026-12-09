@@ -14,14 +14,18 @@ public class Window : INotifyPropertyChanged, IDisposable
     volatile int _count; //cached count value.
     readonly Dictionary<DateTime, int> _items = new();
     ContinuousLambda? _cleanup;
+    ILogger? _logger;
     bool _availableCapacity;
 
     /// <summary>
     /// starte the window
     /// </summary>
-    public void Initialize(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">stops the clean up</param>
+    /// <param name="logger">where a failure of the clean up is logged</param>
+    public void Initialize(CancellationToken cancellationToken, ILogger? logger = null)
     {
-        _cleanup = new ContinuousLambda(nameof(_cleanup), async () => await CleanUp(), new TimeTrigger(CleanUpInterval));
+        _logger = logger;
+        _cleanup = new ContinuousLambda(nameof(_cleanup), async () => await CleanUp(), new TimeTrigger(CleanUpInterval), logger: _logger);
         _cleanup.Start(cancellationToken);
     }
 

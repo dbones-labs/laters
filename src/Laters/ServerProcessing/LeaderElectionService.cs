@@ -65,8 +65,14 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
         try
         {
             _logger.LogInformation("CleanUp the Election component");
+
+            //stop electing (a check which is running must not take the lease again after we gave it up)
+            await _electServer.StopAsync(cancellationToken);
+            _leaderContext.Leader = null;
+            SetIsLeader();
+
             using var workingScope = _scope.CreateScope();
-            var session = _scope.GetRequiredService<ISession>();
+            var session = workingScope.ServiceProvider.GetRequiredService<ISession>();
 
             //check leader
             var leader = await session.GetById<Leader>(_electedLeaderName);
@@ -184,7 +190,7 @@ public class LeaderElectionService : INotifyPropertyChanged, IAsyncDisposable, I
         }
         else
         {
-            _logger.LogWarning("No longer leader: its lease was not confirmed within {Seconds} seconds",
+            _logger.LogWarning("No longer leader (its lease was not confirmed within {Seconds} seconds, or it was given up)",
                 _configuration.LeaderTimeToLiveInSeconds * LeaderContext.ActingFractionOfTheLease);
         }
 

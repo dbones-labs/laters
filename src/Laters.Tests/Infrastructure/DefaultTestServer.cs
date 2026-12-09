@@ -261,6 +261,15 @@ public class DefaultTestServer : IDisposable, IAsyncDisposable
         Leader = _server.Services.GetRequiredService<LeaderContext>();
     }
 
+    /// <summary>
+    /// stop the host (the hosted services stop), without disposing it
+    /// </summary>
+    public async Task Stop()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await _server.StopAsync(timeout.Token);
+    }
+
     public void SetInProcessClient()
     {
         _useInProcessClient = true;

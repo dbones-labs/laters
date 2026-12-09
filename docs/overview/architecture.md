@@ -62,7 +62,17 @@ This solutions is designed for niche situations (massive performance), where one
 
 ## When the storage fails.
 
-The leader runs a few loops (electing the leader, polling for jobs, creating the jobs for the crons, reading the metrics). An error in one of them, for example the database failing over or refusing connections (`53300 too many clients`), does not stop it. The error is logged (`{Lambda} failed ({Failures} in a row), trying again in {Delay}`), the loop waits 1 second, then 2, 4, 8 ... up to 30 seconds while the errors continue (so a database which is down is not hammered), and the first call which works returns it to its normal pace. Stopping the host stops the loops at once, also while they wait.
+The leader runs a few loops (electing the leader, polling for jobs, creating the jobs for the crons, reading the metrics, and the clean up of the windows of the throttle). An error in one of them, for example the database failing over or refusing connections (`53300 too many clients`), does not stop it. The loop waits 1 second, then 2, 4, 8 ... up to 30 seconds while the errors continue (so a database which is down is not hammered), and the first call which works returns it to its normal pace.
+
+The errors are logged once for each outage, not each time (an hour of a database which is down was about 360 errors, each with a stack trace):
+
+- the first failure: an error with its exception, `{Lambda} failed ({Failures} in a row), trying again in {Delay}`;
+- while it goes on: one error a minute, `{Lambda} is still failing ({Failures} in a row over {Elapsed}) ... the last error: ...`;
+- when it is over: one information line, `{Lambda} works again after {Failures} failures in a row over {Elapsed}`, which says how long it lasted.
+
+Alert on the two errors. A new failure after the line which says it works again is a first failure again.
+
+Stopping the host (`StopAsync`) stops the loops of the leader (the election, the poll, the crons and the metrics, also while they wait) and gives the lease up, so that another node leads without waiting for it to run out. A call which is running at that moment ends by itself. (The windows of the throttle only stop when the container is disposed.) Disposing the components stops the loops too, and is safe to do twice.
 
 With the in process client (`UseInProcessClient`) a job which fails is logged and is retried according to its [retries](../processing/retries.md), it does not stop the leader's loop.
 

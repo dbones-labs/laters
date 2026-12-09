@@ -73,8 +73,9 @@ class When_a_continuous_lambda_is_cancelled
     It should_keep_running_when_something_else_was_cancelled = () =>
         PAssert.IsTrue(() => _timeoutCalls >= 3 && !_timeout.Completion!.IsCompleted);
 
+    // (a failure which goes on is one error, then a summary: see When_a_continuous_lambda_keeps_failing)
     It should_report_the_cancellation_which_is_not_the_shutdown = () =>
-        PAssert.IsTrue(() => _timeoutLogger.Errors >= 3);
+        PAssert.IsTrue(() => _timeoutLogger.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error && e.Exception is TaskCanceledException) == 1);
 
     Cleanup after = () =>
     {

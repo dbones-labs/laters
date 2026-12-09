@@ -63,8 +63,26 @@ public class DefaultHostedService : IHostedService
     }
 
     ///<inheritdoc/>
+    /// <remarks>
+    /// stops the loops of the leader (the election, the poll, the crons and the metrics): the node stops leading and gives its
+    /// lease up, so another node does not wait for it to run out. A call which is running ends by itself. (The clean up of the
+    /// windows of the throttle, in memory, stops when the container is disposed.)
+    /// </remarks>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
+        if (_latersConfiguration.Role == Roles.Worker)
+        {
+            await _leaderElectionService.CleanUp(cancellationToken);
+            return;
+        }
+
+        _logger.LogInformation("stopping the server components");
+
+        //the election first: it gives the lease up, and the other loops do nothing without it
         await _leaderElectionService.CleanUp(cancellationToken);
+
+        _jobWorkerQueue.Dispose();
+        _storageMetricsRunner.Dispose();
+        _ensureJobInstancesForCron.Dispose();
     }
 }
