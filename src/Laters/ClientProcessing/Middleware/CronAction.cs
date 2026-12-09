@@ -49,7 +49,13 @@ public class CronAction<T> : IProcessAction<T>
         var cronJob = await _session.GetById<CronJob>(job.ParentCron);
         if(cronJob is null) 
         {
-            throw new MissingParentCronException(job.Id, job.ParentCron);
+            //the cron was removed (forgotten) while this job was waiting or running. The handler has run, and its result stands:
+            //throwing now would run it again for every retry. No cron, no next job.
+            _logger.LogWarning(
+                "Completed job {completedJob}, its parent cron job {parentCronJob} is gone: no new job",
+                context.JobId,
+                job.ParentCron);
+            return;
         }
 
         var nextJob = cronJob.GetNextJob(_crontab);
