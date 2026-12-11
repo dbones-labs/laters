@@ -46,8 +46,13 @@ public class CronJob : JobBase
     /// <returns>the next job to run</returns>
     public virtual Job GetNextJobAfter(ICrontab crontab, string completedJobId)
     {
-        return GetNextJob(crontab, EntityIdGenerator.IdFor($"{Id}\n{completedJobId}"));
+        return GetNextJob(crontab, NextJobIdAfter(completedJobId));
     }
+
+    /// <summary>
+    /// the id of the job which follows <paramref name="completedJobId"/> (see <see cref="GetNextJobAfter"/>)
+    /// </summary>
+    internal string NextJobIdAfter(string completedJobId) => EntityIdGenerator.IdFor($"{Id}\n{completedJobId}");
 
     Job GetNextJob(ICrontab crontab, string id)
     {
