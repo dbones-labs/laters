@@ -14,7 +14,7 @@ There are a few commands we can do, here are some to give you a feel of the API.
 ## ForLater - ASAP.
 
 > [!NOTE]
-> the job id is returned, incase you need to reference it
+> the job id is created by Laters when the job is scheduled (a 22 character, URL safe string), and is returned incase you need to reference it. It does not depend on the storage provider generating an id when the job is saved.
 
 This will queue work to happen as soon as possible.
 

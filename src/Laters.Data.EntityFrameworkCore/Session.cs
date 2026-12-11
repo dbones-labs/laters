@@ -3,6 +3,7 @@ namespace Laters.Data.EntityFrameworkCore;
 using System.Data;
 using Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Models;
 using ServerProcessing;
 
@@ -60,7 +61,7 @@ public class Session : ISession
             .Where(x => x.ScheduledFor <= SystemDateTime.UtcNow)
             .Where(x => !x.DeadLettered)
             .Where(x => !rateLimitNames.Contains(x.WindowName))
-            .OrderByDescending(x => x.ScheduledFor)
+            .OrderBy(x => x.ScheduledFor) // oldest due first, so a backlog does not starve its oldest jobs
             .Skip(skip)
             .Take(take)
             .Select(x => new Candidate()
@@ -73,6 +74,36 @@ public class Session : ISession
             .ToListAsync(cancellationToken);
 
         return items;
+    }
+
+    /// <inheritdoc/>
+    public async Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default)
+    {
+        //(a provider which is not known is refused when the application starts, see StorageClockCheck)
+        var sql = StorageClock.SqlFor(_dbContext.Database.ProviderName);
+
+        var connection = _dbContext.Database.GetDbConnection();
+        var opened = connection.State != ConnectionState.Open;
+        if (opened) await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.Transaction = _dbContext.Database.CurrentTransaction?.GetDbTransaction();
+            var value = await command.ExecuteScalarAsync(cancellationToken);
+
+            return value switch
+            {
+                DateTimeOffset offset => offset.UtcDateTime,
+                DateTime dateTime => dateTime.Kind == DateTimeKind.Local ? dateTime.ToUniversalTime() : DateTime.SpecifyKind(dateTime, DateTimeKind.Utc),
+                string text => DateTime.SpecifyKind(DateTime.Parse(text, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal), DateTimeKind.Utc),
+                _ => throw new InvalidOperationException($"the storage did not return its time, it returned {value ?? "nothing"}")
+            };
+        }
+        finally
+        {
+            if (opened) await connection.CloseAsync();
+        }
     }
 
     /// <inheritdoc/>
@@ -125,10 +156,73 @@ public class Session : ISession
     }
 
     /// <inheritdoc/>
+    public async Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        //the cron jobs first (tracked with the version they have now, see ISession)
+        var cronJobs = await _dbContext.CronJobs
+            .OrderBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        var withoutLiveJob = new List<CronJob>();
+        foreach (var batch in cronJobs.Chunk(500))
+        {
+            var ids = batch.Select(x => x.Id).ToList();
+            //(the primary, not a replica: a stale answer would put a second job in)
+            var live = (await _dbContext.Jobs
+                .Where(x => x.ParentCron != null && ids.Contains(x.ParentCron))
+                .Where(x => !x.DeadLettered)
+                .Select(x => x.ParentCron)
+                .Distinct()
+                .ToListAsync(cancellationToken)).ToHashSet();
+
+            withoutLiveJob.AddRange(batch.Where(x => !live.Contains(x.Id)));
+        }
+
+        return withoutLiveJob.Skip(skip).Take(take).ToList();
+    }
+
+    /// <inheritdoc/>
+    public async Task<IEnumerable<CronJob>> GetCronJobsWithDuplicateLiveJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        //the cron jobs first (tracked with the version they have now, see ISession)
+        var cronJobs = await _dbContext.CronJobs
+            .OrderBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        var withDuplicates = new List<CronJob>();
+        foreach (var batch in cronJobs.Chunk(500))
+        {
+            var ids = batch.Select(x => x.Id).ToList();
+            var parents = await _dbContext.Jobs
+                .Where(x => x.ParentCron != null && ids.Contains(x.ParentCron))
+                .Where(x => !x.DeadLettered)
+                .Select(x => x.ParentCron)
+                .ToListAsync(cancellationToken);
+
+            var duplicated = parents.GroupBy(x => x).Where(x => x.Count() > 1).Select(x => x!.Key).ToHashSet();
+            withDuplicates.AddRange(batch.Where(x => duplicated.Contains(x.Id)));
+        }
+
+        return withDuplicates.Skip(skip).Take(take).ToList();
+    }
+
+    /// <inheritdoc/>
+    public async Task<List<Job>> GetLiveJobsOfCron(string cronJobId, CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.Jobs
+            .Where(x => x.ParentCron == cronJobId)
+            .Where(x => !x.DeadLettered)
+            .OrderBy(x => x.ScheduledFor)
+            .ThenBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc/>
     public async Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
     {
         var items = await _dbContext.CronJobs
             .Where(x=> x.LastTimeJobSynced <= DateTime.MinValue)
+            .OrderBy(x => x.Id)
             .Skip(skip)
             .Take(take)
             .ToListAsync(cancellationToken);

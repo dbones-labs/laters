@@ -7,7 +7,7 @@ using Configuration;
 using Data;
 using Infrastructure;
 using Infrastructure.Telemetry;
-
+using Workers;
 
 /// <summary>
 /// the main part of the leader, which is responsible for processing the jobs.
@@ -19,7 +19,7 @@ public class JobWorkerQueue : IDisposable
     readonly ITumbler _tumbler;
     readonly IServiceProvider _serviceProvider;
     readonly LatersConfiguration _configuration;
-    readonly WorkerClient _workerClient;
+    readonly IWorkerClient _workerClient;
     readonly Traces _telemetry;
     readonly ILogger<JobWorkerQueue> _logger;
 
@@ -37,14 +37,16 @@ public class JobWorkerQueue : IDisposable
     /// <param name="configuration"></param>
     /// <param name="workerClient"></param>
     /// <param name="telemetry"></param>
+    /// <param name="populateTrigger"></param>
     /// <param name="logger"></param>
     public JobWorkerQueue(
         LeaderContext leaderContext,
         ITumbler tumbler,
         IServiceProvider serviceProvider,
         LatersConfiguration configuration,
-        WorkerClient workerClient,
+        IWorkerClient workerClient,
         Traces telemetry,
+        CandidatePopulateTrigger populateTrigger,
         ILogger<JobWorkerQueue> logger)
     {
         _leaderContext = leaderContext;
@@ -54,11 +56,11 @@ public class JobWorkerQueue : IDisposable
         _workerClient = workerClient;
         _telemetry = telemetry;
         _logger = logger;
-
-        _populateTrigger = new CandidatePopulateTrigger(TimeSpan.FromSeconds(_configuration.CheckDatabaseInSeconds), logger);
+        _populateTrigger = populateTrigger;
 
         _populateLambda =
-            new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger);
+            new ContinuousLambda(nameof(PopulateCandidates), async () => await PopulateCandidates(), _populateTrigger, logger: _logger,
+                summaryInterval: configuration.FailureSummaryInterval, isActive: () => _leaderContext.IsLeader);
     }
 
     /// <summary>

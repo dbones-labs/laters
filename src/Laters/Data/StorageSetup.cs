@@ -1,6 +1,7 @@
+using Laters.Configuration;
+
 namespace Laters.Data;
 
-public abstract class StorageSetup
+public abstract class StorageSetup : SetupBase
 {
-    protected internal abstract void Apply(IServiceCollection serviceCollection);
 }

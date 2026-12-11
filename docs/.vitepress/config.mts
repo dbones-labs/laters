@@ -57,7 +57,8 @@ export default defineConfig({
               { text: 'Minimal Api', link: '/processing/minimal-api' }
             ]
           },
-          { text: 'Custom Actions', link: '/processing/custom-actions' }
+          { text: 'Custom Actions', link: '/processing/custom-actions' },
+          { text: 'Retries', link: '/processing/retries' }
         ]
       },
       {
@@ -79,6 +80,7 @@ export default defineConfig({
         items: [
           { text: 'Marten', link: '/storage/marten' },
           { text: 'EntityFramework', link: '/storage/entity-framework' },
+          { text: 'PostgreSQL Notifications', link: '/storage/postgres-notification' },
           { text: 'custom', link: '/storage/custom' }
         ]
       },

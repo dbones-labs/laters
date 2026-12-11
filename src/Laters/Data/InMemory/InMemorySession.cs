@@ -160,10 +160,61 @@ public class InMemorySession : ISession
     }
 
     /// <inheritdoc/>
+    public Task<IEnumerable<CronJob>> GetCronJobsWithoutLiveJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        var cronJobs = GetEntities<CronJob>().OrderBy(x => x.Id).ToList();
+        var live = GetEntities<Job>()
+            .Where(x => !x.DeadLettered && x.ParentCron != null)
+            .Select(x => x.ParentCron!)
+            .ToHashSet();
+
+        var results = cronJobs
+            .Where(x => !live.Contains(x.Id))
+            .Skip(skip)
+            .Take(take)
+            .ToList();
+
+        return Task.FromResult<IEnumerable<CronJob>>(results);
+    }
+
+    /// <inheritdoc/>
+    public Task<IEnumerable<CronJob>> GetCronJobsWithDuplicateLiveJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+    {
+        var duplicated = GetEntities<Job>()
+            .Where(x => !x.DeadLettered && x.ParentCron != null)
+            .GroupBy(x => x.ParentCron!)
+            .Where(x => x.Count() > 1)
+            .Select(x => x.Key)
+            .ToHashSet();
+
+        var results = GetEntities<CronJob>()
+            .OrderBy(x => x.Id)
+            .Where(x => duplicated.Contains(x.Id))
+            .Skip(skip)
+            .Take(take)
+            .ToList();
+
+        return Task.FromResult<IEnumerable<CronJob>>(results);
+    }
+
+    /// <inheritdoc/>
+    public Task<List<Job>> GetLiveJobsOfCron(string cronJobId, CancellationToken cancellationToken = default)
+    {
+        var jobs = GetEntities<Job>()
+            .Where(x => !x.DeadLettered && x.ParentCron == cronJobId)
+            .OrderBy(x => x.ScheduledFor)
+            .ThenBy(x => x.Id)
+            .ToList();
+
+        return Task.FromResult(jobs);
+    }
+
+    /// <inheritdoc/>
     public Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
     {
         var results = GetEntities<CronJob>()
             .Where(x => x.LastTimeJobSynced == DateTime.MinValue.ToUniversalTime())
+            .OrderBy(x => x.Id)
             .Skip(skip)
             .Take(take);
 

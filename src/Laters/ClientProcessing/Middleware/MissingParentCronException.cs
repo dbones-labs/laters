@@ -2,7 +2,8 @@ namespace Laters.ClientProcessing.Middleware;
 using Laters.Exceptions;
 
 /// <summary>
-/// this will create a new job based on the parent cron job
+/// the parent cron job of a job cannot be found. No longer thrown by Laters (a job whose cron is gone completes, and no next job
+/// is created), kept for the code which catches it.
 /// </summary>
 public class MissingParentCronException : LatersException
 {

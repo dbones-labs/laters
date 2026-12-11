@@ -1,4 +1,6 @@
-﻿namespace Laters.Tests.Infrastructure;
+﻿using JasperFx;
+
+namespace Laters.Tests.Infrastructure;
 
 using JasperFx.Core;
 using AspNet;
@@ -19,29 +21,36 @@ using Serilog.Filters;
 using Serilog.Sinks.OpenTelemetry;
 using ServerProcessing;
 using System.Diagnostics.Metrics;
+using Marten.Linq.SqlGeneration.Filters;
+using Microsoft.AspNetCore.Connections;
 
-public class DefaultTestServer : IDisposable
+public class DefaultTestServer : IDisposable, IAsyncDisposable
 {
     readonly Roles _role;
     readonly TestData _data;
+   
     Action<IServiceCollection>? _configureServices;
+    Action<StoreOptions>? _configureMarten;
     Action<WebHostBuilderContext, Setup> _defaultConfigureLaters;
     Action<WebHostBuilderContext, Setup> _configureLaters;
     Action<IApplicationBuilder>? _minimalApiConfigure;
     Action<IApplicationBuilder>? _configure;
+    Func<IServiceProvider, Task>? _beforeStart;
+    
     //TestServer? _testServer;
     WebApplication _server;
-
-    Task? _runningTask = null;
+    bool _disposed;
 
     static Random _random = new();
+    
+    bool _useInProcessClient = false; 
 
     public DefaultTestServer(int port = 0, Roles role = Roles.All, TestData data = TestData.Clear)
     {
         _role = role;
         _data = data;
         AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-        Port = port == 0 ? _random.Next(5001, 5500) : port;
+        Port = port == 0 ? GetAvailablePort() : port;
         TestNumber = _random.Next(1, 999_999);
 
         _defaultConfigureLaters = (context, setup) =>
@@ -64,8 +73,16 @@ public class DefaultTestServer : IDisposable
         };
     }
 
+    static int GetAvailablePort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
     public HttpClient Client { get; private set; }
     public int Port { get; init; }
+    public string ConnectionString { get; private set; } = null!;
 
     public int TestNumber { get; init; }
 
@@ -90,6 +107,12 @@ public class DefaultTestServer : IDisposable
         var schedule = scope.ServiceProvider.GetRequiredService<IAdvancedSchedule>();
         await action(schedule);
         await documentSession.SaveChangesAsync();
+    }
+
+    public async Task InScope(Func<IServiceProvider, Task> action)
+    {
+        await using var scope = _server.Services.CreateAsyncScope();
+        await action(scope.ServiceProvider);
     }
 
 
@@ -139,8 +162,14 @@ public class DefaultTestServer : IDisposable
             }
             Console.WriteLine($"PG_HOST: {pgHost}");
 
-            var connectionString = $"host={pgHost};database=laters;password=ABC123!!;username=application";
-            config.Connection(connectionString);
+            var pgDatabase = Environment.GetEnvironmentVariable("PG_DATABASE");
+            if (string.IsNullOrWhiteSpace(pgDatabase))
+            {
+                pgDatabase = "laters";
+            }
+
+            ConnectionString = $"host={pgHost};database={pgDatabase};password=ABC123!!;username=application";
+            config.Connection(ConnectionString);
 
             config.AutoCreateSchemaObjects = AutoCreate.All;
 
@@ -155,10 +184,11 @@ public class DefaultTestServer : IDisposable
             config.Schema.Include<LatersRegistry>();
 
             config.DatabaseSchemaName = "thisisatest";
+            _configureMarten?.Invoke(config);
 
             config.CreateDatabasesForTenants(tenant =>
             {
-                tenant.MaintenanceDatabase(connectionString);
+                tenant.MaintenanceDatabase(ConnectionString);
                 tenant
                     .ForTenant()
                     .CheckAgainstPgDatabase()
@@ -177,6 +207,7 @@ public class DefaultTestServer : IDisposable
 
         builder.WebHost.ConfigureLaters((context, setup) =>
         {
+            setup.Configuration.UseInProcessClient = _useInProcessClient;
             setup.Configuration.NumberOfProcessingThreads = 1;
             _configureLaters?.Invoke(context, setup);
         });
@@ -211,13 +242,14 @@ public class DefaultTestServer : IDisposable
         _configure?.Invoke(_server);
         _minimalApiConfigure?.Invoke(_server);
 
-        //we do not want to be blocking
-        _runningTask = Task.Run(() =>
+        // application code that runs after the host is built and before it starts (i.e. seeding in Program.cs)
+        if (_beforeStart is not null)
         {
-             _server.Run();
-             Console.WriteLine("stopped");
-        });
-        await Task.Delay(100); //but we will allow a tiny bit of time to setup
+            await _beforeStart(_server.Services);
+        }
+
+        // Wait for hosted services, including Marten identity registration, before scheduling jobs.
+        await _server.StartAsync();
 
         //_testServer = new TestServer(builder);
 
@@ -229,9 +261,28 @@ public class DefaultTestServer : IDisposable
         Leader = _server.Services.GetRequiredService<LeaderContext>();
     }
 
+    /// <summary>
+    /// stop the host (the hosted services stop), without disposing it
+    /// </summary>
+    public async Task Stop()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await _server.StopAsync(timeout.Token);
+    }
+
+    public void SetInProcessClient()
+    {
+        _useInProcessClient = true;
+    }
+    
     public void OverrideServices(Action<IServiceCollection> configure)
     {
         _configureServices = configure;
+    }
+
+    public void ConfigureMarten(Action<StoreOptions> configure)
+    {
+        _configureMarten = configure;
     }
 
     public void OverrideBuilder(Action<IApplicationBuilder> configure)
@@ -242,6 +293,15 @@ public class DefaultTestServer : IDisposable
     public void MinimalApi(Action<IApplicationBuilder> configure)
     {
         _minimalApiConfigure = configure;
+    }
+
+    /// <summary>
+    /// run code after the host has been built, but before it (and its hosted services) has started
+    /// </summary>
+    /// <param name="action">the code to run, with the root service provider</param>
+    public void BeforeStart(Func<IServiceProvider, Task> action)
+    {
+        _beforeStart = action;
     }
 
     /// <summary>
@@ -266,9 +326,23 @@ public class DefaultTestServer : IDisposable
         };
     }
 
-    public void Dispose()
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    public async ValueTask DisposeAsync()
     {
-        _server?.SafeDispose();
+        if (_disposed) return;
+        _disposed = true;
+        if (_server is null) return;
+
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await _server.StopAsync(timeout.Token);
+        }
+        finally
+        {
+            await _server.DisposeAsync();
+        }
     }
 
     #region DoNotUse

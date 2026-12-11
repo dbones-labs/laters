@@ -20,11 +20,26 @@ public abstract class JobBase : Entity
     public virtual int MaxRetries { get; set; } = 5;
     
     /// <summary>
-    /// the time in which we need to process the job within 
-    /// be careful as it will DELETE the job once this time has expired
+    /// the time in which we need to process the job within (do not confuse with a timeout)
     /// </summary>
+    /// <remarks>
+    /// stored with the job, but not acted on: Laters does not delete or dead-letter a job when this time has passed
+    /// (a job which is being retried is kept until it succeeds or is dead-lettered by <see cref="MaxRetries"/>)
+    /// </remarks>
     public virtual int? TimeToLiveInSeconds { get; set; } = 10000;
     
+    /// <summary>
+    /// overrides <see cref="Configuration.RetryConfiguration.InitialDelayInSeconds"/> for this job, null uses the configuration
+    /// </summary>
+    /// <remarks>not stored by the Entity Framework provider (it needs a migration), which always uses the configuration</remarks>
+    public virtual double? RetryInitialDelayInSeconds { get; set; }
+
+    /// <summary>
+    /// overrides <see cref="Configuration.RetryConfiguration.MaxDelayInSeconds"/> for this job, null uses the configuration
+    /// </summary>
+    /// <remarks>not stored by the Entity Framework provider (it needs a migration), which always uses the configuration</remarks>
+    public virtual double? RetryMaxDelayInSeconds { get; set; }
+
     /// <summary>
     /// the job payload which the <see cref="IJobHandler{T}"/> will be provided to process with.
     /// </summary>

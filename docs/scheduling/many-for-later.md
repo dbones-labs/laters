@@ -30,6 +30,22 @@ app.MapHandler<Hello>(async (JobContext<Hello> ctx) =>
 });
 ```
 
+## When a CRON job fails
+
+A CRON always has its next job waiting, whatever became of the previous one:
+
+- the job succeeds: the next job is created when it is done.
+- the job fails: it is retried (see [retries](../processing/retries.md)), and the next job is created when the retry succeeds.
+- the job fails more than `MaxRetries` times and is dead-lettered: the next job is created at the same time (in the same transaction), so the CRON carries on at its next occurrence. The dead-lettered job stays in storage, as for any job.
+
+A job created by a CRON gets the `MaxRetries` (and retry delays) of the CRON.
+
+If a CRON has no job left to run (an older version did not create the next job when a job was dead-lettered, or the job was deleted by hand), the leader creates one when it starts leading, and then every 5 minutes. It is due at the next occurrence of the CRON: occurrences which were missed are not run. This looks at every CRON, so a CRON must not be left without a job in order to pause it: use `ForgetAboutAllOfIt` to stop one.
+
+A CRON has one chain of jobs. The job which follows a job has an id which comes from the CRON and that job (the same on every run), so when a job is run twice (a dispatch which was repeated, see the lease in the [architecture](../overview/architecture.md)) both runs store the same next job: one next job for each occurrence, not two chains. **The next job which already exists is nothing to store**: the job completes and its handler is not run again (a revived dead-lettered job, a job which ran twice). A dead letter which has the id of the next job is replaced by it (it is not a job which will run, and it must not hold the CRON's future); a live job with that id is left as it is. If a CRON does have more than one live job (a second chain, left by an older version, or by two leaders which both gave it a job), the leader (when it starts leading and every 5 minutes, as above) keeps the job which is due first and removes the others which are **not due yet**, except the next job of a live job (that job finds it when it completes, and may be doing so), and logs a warning `cron ... has ... live jobs`. A job which is due on the healer's clock is never removed (nothing marks a job as sent, so it may be running). This assumes the clocks of the nodes agree: a job sent by a node whose clock is ahead can look not due yet to the healer, and be removed while it runs. Two jobs which are both due are both kept and run, each stores its next job, and a later pass removes the later of those if it is still not due, so an occurrence which was duplicated can run twice. Make the handlers of CRON jobs idempotent. A job whose CRON has been removed (`ForgetAboutAllOfIt` without removing the jobs) runs its handler once and completes, with a warning, and no next job.
+
+If the leader cannot work out the next occurrence of a CRON when creating its job (i.e. an invalid expression), it logs an error with the CRON id and expression, leaves it as it is, and tries again after 5 minutes. This does not stop the other CRONs from being given their next job.
+
 ## ForgetAboutIt - Removing the CRON
 
 > [!NOTE]

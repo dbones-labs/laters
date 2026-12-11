@@ -22,4 +22,18 @@ public interface ITelemetrySession
     /// </summary>
     /// <returns>Counters</returns>
     Task<List<JobCounter>> GetDeadletterJobs();
+
+    /// <summary>
+    /// the number of jobs in each state, for each job type. This is what the metrics runner calls: an implementation
+    /// should read the storage once (every query reads the whole job table, there is no index on these columns), the
+    /// default calls the three methods above.
+    /// </summary>
+    /// <returns>the counters</returns>
+    async Task<JobCounts> GetJobCounts() =>
+        new()
+        {
+            Ready = await GetReadyJobs(),
+            Scheduled = await GetScheduledJobs(),
+            Deadlettered = await GetDeadletterJobs()
+        };
 }

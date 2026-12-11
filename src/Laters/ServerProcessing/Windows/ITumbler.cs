@@ -12,6 +12,14 @@ public interface ITumbler
     void Initialize(CancellationToken cancellationToken);
     
     /// <summary>
+    /// stop the tumbler (the loops which clean up the windows). It can be started again with <see cref="Initialize"/>.
+    /// </summary>
+    /// <remarks>
+    /// the default implementation does nothing (a third-party tumbler which has no loops)
+    /// </remarks>
+    void Stop() { }
+
+    /// <summary>
     /// if we are ok to process this window
     /// </summary>
     /// <param name="windowName">the name of the window to check</param>

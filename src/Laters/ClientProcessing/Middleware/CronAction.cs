@@ -49,13 +49,27 @@ public class CronAction<T> : IProcessAction<T>
         var cronJob = await _session.GetById<CronJob>(job.ParentCron);
         if(cronJob is null) 
         {
-            throw new MissingParentCronException(job.Id, job.ParentCron);
+            //the cron was removed (forgotten) while this job was waiting or running. The handler has run, and its result stands:
+            //throwing now would run it again for every retry. No cron, no next job.
+            _logger.LogWarning(
+                "Completed job {completedJob}, its parent cron job {parentCronJob} is gone: no new job",
+                context.JobId,
+                job.ParentCron);
+            return;
         }
 
-        var nextJob = cronJob.GetNextJob(_crontab);
-        
-        _session.Store(nextJob);
-        
+        //(the next job can already be there: that is not an error, the handler has run and this job completes)
+        var (nextJob, outcome) = await NextJobOfCron.Ensure(_session, cronJob, _crontab, job.Id, context.CancellationToken);
+
+        if (outcome == NextJobOutcome.AlreadyThere)
+        {
+            _logger.LogInformation("Completed job {completedJob}, parent cron job {parentCronJob}, its next job {newJob} already exists: nothing to store",
+                context.JobId,
+                cronJob.Id,
+                nextJob.Id);
+            return;
+        }
+
         _logger.LogInformation("Completed job {completedJob}, parent cron job {parentCronJob}, new job {newJob}",
             context.JobId,
             cronJob.Id,

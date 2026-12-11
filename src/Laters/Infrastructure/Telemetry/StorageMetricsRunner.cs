@@ -9,12 +9,14 @@ using Laters.ServerProcessing.Triggers;
 /// <summary>
 /// we will use this class to control how we get the metrics from the storage
 /// </summary>
-public class StorageMetricsRunner
+public class StorageMetricsRunner : IDisposable
 {
     readonly IServiceProvider _serviceProvider;
     readonly LeaderContext _leaderContext;
     readonly ContinuousLambda _populateCountersLambda;
     readonly ILogger<StorageMetricsRunner> _logger;
+    readonly bool _enabled;
+    int _scanning;
     CancellationToken _token = default;
 
     /// <summary>
@@ -30,12 +32,16 @@ public class StorageMetricsRunner
         LeaderContext leaderContext,
         ILogger<StorageMetricsRunner> logger)
     {
-        var getMetricsTrigger = new TimeTrigger(TimeSpan.FromSeconds(configuration.CheckTelemetryInSeconds));
+        //the minimum is checked at start-up (LatersConfiguration.ValidateTelemetry), this keeps a runner built by hand from reading back to back
+        var seconds = Math.Max(configuration.CheckTelemetryInSeconds, 1);
+        var getMetricsTrigger = new TimeTrigger(TimeSpan.FromSeconds(seconds));
 
+        _enabled = configuration.EnableStorageMetrics;
         _serviceProvider = serviceProvider;
         _leaderContext = leaderContext;
-        _populateCountersLambda = new ContinuousLambda(nameof(Scan), async () => await Scan(), getMetricsTrigger);
         _logger = logger;
+        _populateCountersLambda = new ContinuousLambda(nameof(Scan), async () => await Scan(), getMetricsTrigger, logger: _logger,
+            summaryInterval: configuration.FailureSummaryInterval, isActive: () => _leaderContext.IsLeader);
 
         Ready = new List<Measurement<long>>();
         Scheduled = new List<Measurement<long>>();
@@ -52,31 +58,60 @@ public class StorageMetricsRunner
         Scheduled = new List<Measurement<long>>();
         Deadlettered = new List<Measurement<long>>();
 
+        _token = token;
+        if (!_enabled)
+        {
+            _logger.LogInformation($"the {nameof(StorageMetricsRunner)} is turned off ({nameof(LatersConfiguration.EnableStorageMetrics)}), the job gauges report nothing");
+            return;
+        }
+
         _logger.LogInformation($"Initialize the {nameof(StorageMetricsRunner)} component");
         _populateCountersLambda.Start(token);
-        _token = token;
     }
 
     /// <summary>
-    /// scan the database for the latest metrics
+    /// scan the database for the latest metrics (one read of the storage). Only one scan runs at a time: a call while
+    /// another is running does nothing.
     /// </summary>
     public async Task Scan()
     {
-        if (!_leaderContext.IsLeader)
+        if (!_enabled || !_leaderContext.IsLeader)
         {
             return;
         }
 
-        using var scope = _serviceProvider.CreateScope();
-        ITelemetrySession session = scope.ServiceProvider.GetRequiredService<ITelemetrySession>();
+        if (Interlocked.CompareExchange(ref _scanning, 1, 0) != 0)
+        {
+            _logger.LogWarning("the previous metrics scan is still running, skipping this one");
+            return;
+        }
 
-        var ready = await session.GetReadyJobs();
-        var scheduled = await session.GetScheduledJobs();
-        var deadlettered = await session.GetDeadletterJobs();
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            ITelemetrySession session = scope.ServiceProvider.GetRequiredService<ITelemetrySession>();
 
-        Ready = ready.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
-        Scheduled = scheduled.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
-        Deadlettered = deadlettered.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
+            var counts = await session.GetJobCounts();
+
+            Ready = ToMeasurements(counts.Ready);
+            Scheduled = ToMeasurements(counts.Scheduled);
+            Deadlettered = ToMeasurements(counts.Deadlettered);
+        }
+        finally
+        {
+            Volatile.Write(ref _scanning, 0);
+        }
+    }
+
+    static List<Measurement<long>> ToMeasurements(List<JobCounter> counters) =>
+        counters.Select(x => new Measurement<long>(x.Count, new KeyValuePair<string, object?>[] { new(Telemetry.JobType, x.JobType) })).ToList();
+
+    /// <summary>
+    /// stops the loop (it would otherwise outlive a disposed host)
+    /// </summary>
+    public void Dispose()
+    {
+        _populateCountersLambda.Dispose();
     }
 
     /// <summary>
