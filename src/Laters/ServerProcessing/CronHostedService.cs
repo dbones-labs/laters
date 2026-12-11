@@ -216,7 +216,12 @@ public class EnsureJobInstancesForCron : IDisposable
                 //and the next pass removes the later of those, which is not due.
                 var now = SystemDateTime.UtcNow;
                 var keep = live[0];
-                var remove = live.Skip(1).Where(x => x.ScheduledFor > now).ToList();
+                //A due job may be completing after reading its live successor. Removing that successor here would let both
+                //commits succeed and leave no live job. Keep it until its predecessor has completed (success or dead letter).
+                var successorsOfDueJobs = live.Where(x => x.ScheduledFor <= now)
+                    .Select(x => EntityIdGenerator.IdFor($"{cronJob.Id}\n{x.Id}")).ToHashSet();
+                var remove = live.Skip(1)
+                    .Where(x => x.ScheduledFor > now && !successorsOfDueJobs.Contains(x.Id)).ToList();
                 if (remove.Count == 0)
                 {
                     skip++;

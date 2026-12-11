@@ -175,11 +175,12 @@ class When_two_instances_remove_the_extra_jobs_of_the_same_cron
             _barrier = barrier;
         }
 
-        public override async Task<IEnumerable<CronJob>> GetCronJobsWithDuplicateLiveJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default)
+        public override async Task<List<Job>> GetLiveJobsOfCron(string cronJobId, CancellationToken cancellationToken = default)
         {
-            var crons = (await base.GetCronJobsWithDuplicateLiveJobs(skip, take, cancellationToken)).ToList();
-            if (crons.Count > 0 && _barrier.SignalAndWait(TimeSpan.FromSeconds(10))) Interlocked.Increment(ref _meetings);
-            return crons;
+            var jobs = await base.GetLiveJobsOfCron(cronJobId, cancellationToken);
+            //Both healers must see the jobs too: a gate on the cron query alone lets one finish before the other reads them.
+            if (jobs.Count > 1 && _barrier.SignalAndWait(TimeSpan.FromSeconds(10))) Interlocked.Increment(ref _meetings);
+            return jobs;
         }
     }
 
