@@ -37,6 +37,7 @@
 
 
     <ItemGroup>
+      <ProjectReference Include="..\Laters.Data.EntityFrameworkCore\Laters.Data.EntityFrameworkCore.csproj" />
       <ProjectReference Include="..\Laters.Data.Marten\Laters.Data.Marten.csproj" />
       <ProjectReference Include="..\Laters.Data.Postgres.Notification\Laters.Data.Postgres.Notification.csproj" />
       <ProjectReference Include="..\Laters\Laters.csproj" />

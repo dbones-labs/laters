@@ -31,7 +31,7 @@ internal static class StorageClock
 }
 
 /// <summary>
-/// refuses to start the application when the provider is one whose clock Laters cannot read (see <see cref="StorageClock"/>),
+/// refuses to start the application when the default session uses a provider whose clock Laters cannot read (see <see cref="StorageClock"/>),
 /// instead of failing at every check of the election
 /// </summary>
 internal sealed class StorageClockCheck : IHostedService
@@ -46,6 +46,8 @@ internal sealed class StorageClockCheck : IHostedService
     public Task StartAsync(CancellationToken cancellationToken)
     {
         using var scope = _provider.CreateScope();
+        //A replacement session owns its clock implementation and its validation; the EF provider is relevant only to ours.
+        if (scope.ServiceProvider.GetRequiredService<Data.ISession>().GetType() != typeof(Session)) return Task.CompletedTask;
         var context = scope.ServiceProvider.GetRequiredService<LatersDbContext>();
         //(the provider name is known from the options: nothing is read from the database)
         StorageClock.SqlFor(context.Database.ProviderName);

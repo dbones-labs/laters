@@ -137,7 +137,7 @@ public class UseEntityFramework : StorageSetup
             return new ApplicationDbContextWrapper(dbContext);
         });
 
-        //the lease needs the clock of the database: an unknown provider stops the application when it starts
+        //the default session needs the clock of the database: an unknown provider stops the application when it starts
         collection.AddHostedService<StorageClockCheck>();
 
         collection.TryAddScoped<TransactionCoordinator>();
