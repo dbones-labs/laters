@@ -22,6 +22,12 @@ Processes in which a Leader will scan the Datastore to jobs to be processed, and
 
 ![An image](./overview-process.png)
 
+### When there is a backlog of jobs.
+
+With Marten and Entity Framework, the leader fetches the jobs which are due in order of `ScheduledFor` (oldest first). If there are more jobs due than `InMemoryWorkerQueueMax`, the older jobs get picked up first rather than being left behind by new jobs.
+
+The jobs in a batch are sent in parallel, each available dispatcher takes the next job rather than a chunk of jobs. A slow job does not hold up the other jobs in its batch when there is a dispatcher available. The leader still waits for the whole batch to finish dispatching before fetching the next one. The order in which jobs finish is not guaranteed.
+
 ## Target Architectures.
 
 > [!NOTE]

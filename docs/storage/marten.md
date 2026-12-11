@@ -8,7 +8,9 @@ outline: deep
 > in version 3.x of laters we reference Marten 9.x which required us to implement 
 > a new way to achieve the ID's, this is a workaround, and will be address when a public api
 > is established (ensure you test how ids are created on startup, the workaround we have in place
-> modifies the IDocumentStore on startup)
+> modifies the IDocumentStore on startup).
+>
+> Laters assigns the job id when the job is created, so scheduling a job before the host has started does not depend on this workaround. The registration at start-up only applies to root document mappings using the Laters id strategy, it leaves the application's other mappings (including sub classes) as Marten configured them.
 
 `Postgres` is supported out of the box with `Marten`, we have written a provider to make it work with `Laters`
 

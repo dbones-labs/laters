@@ -44,6 +44,8 @@ If a CRON has no job left to run (an older version did not create the next job w
 
 A CRON has one chain of jobs. The job which follows a job has an id which comes from the CRON and that job (the same on every run), so when a job is run twice (a dispatch which was repeated, see the lease in the [architecture](../overview/architecture.md)) both runs store the same next job: one next job for each occurrence, not two chains. If a CRON does have more than one live job (a second chain, left by an older version, or by two leaders which both gave it a job), the leader (when it starts leading and every 5 minutes, as above) keeps the job which is due first and removes the others, and logs a warning `cron ... has ... live jobs`. A job whose CRON has been removed (`ForgetAboutAllOfIt` without removing the jobs) runs its handler once and completes, with a warning, and no next job.
 
+If the leader cannot work out the next occurrence of a CRON when creating its job (i.e. an invalid expression), it logs an error with the CRON id and expression, leaves it as it is, and tries again after 5 minutes. This does not stop the other CRONs from being given their next job.
+
 ## ForgetAboutIt - Removing the CRON
 
 > [!NOTE]

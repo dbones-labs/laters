@@ -47,6 +47,8 @@ There are a few metrics collected inside the `laters` library
 }
 ```
 
+With Marten, the job gauges use the read connection of the document store, respecting `MultiHostSettings.ReadSessionPreference`. If this routes reads to a replica, the counts may be behind the primary while the replica catches up.
+
 ### Code
 
 Collect Metrics using the OpenTelemetry library, and export them via Prometheus
