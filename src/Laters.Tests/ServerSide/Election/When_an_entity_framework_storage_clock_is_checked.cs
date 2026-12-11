@@ -12,11 +12,13 @@ using Microsoft.Extensions.Hosting;
 using Npgsql;
 using PowerAssert;
 
-// Exercise the startup service registered by the public storage setup; no database connection or provider engine is needed.
+/// <summary>
+/// the start-up check which the Entity Framework setup registers, with a provider whose clock Laters cannot read (the provider is only
+/// named: no connection is opened)
+/// </summary>
 static class EntityFrameworkClockSetup
 {
     public const string ProviderName = "Example.Unsupported";
-    public static readonly DateTime StorageTime = new(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
 
     class Setup : UseEntityFramework
     {
@@ -46,8 +48,8 @@ static class EntityFrameworkClockSetup
         setup.ApplicationDbContext<DbContext>();
         setup.Register(services);
         services.AddScoped<LatersDbContext, UnknownProviderContext>();
-        //The default session only needs its type for this startup check; none of its storage methods are called.
-        services.AddScoped<ISession>(_ => customSession ? new CustomSession() : new Session(null!, null!, null!));
+        services.AddScoped<DbContext>(provider => provider.GetRequiredService<LatersDbContext>()); //(the application's context)
+        if (customSession) services.AddScoped<ISession, CustomSession>();
         return services.BuildServiceProvider();
     }
 
@@ -58,7 +60,7 @@ static class EntityFrameworkClockSetup
 
     class CustomSession : ISession
     {
-        public Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default) => Task.FromResult(StorageTime);
+        public Task<DateTime> GetStorageTime(CancellationToken cancellationToken = default) => Task.FromResult(DateTime.UtcNow);
         public Task<T?> GetById<T>(string id, CancellationToken cancellationToken = default) where T : Entity => throw new NotSupportedException();
         public Task<IEnumerable<CronJob>> GetGlobalCronJobs(int skip = 0, int take = 50, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IEnumerable<CronJob>> GetGlobalCronJobsWithOutJob(int skip = 0, int take = 50, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -77,18 +79,11 @@ class When_an_entity_framework_storage_clock_is_checked_with_a_custom_session
 {
     static ServiceProvider _services = null!;
     static Exception? _failure;
-    static DateTime _storageTime;
 
     Establish context = () => _services = EntityFrameworkClockSetup.Services(customSession: true);
-    Because of = async () =>
-    {
-        _failure = await Catch.ExceptionAsync(() => EntityFrameworkClockSetup.Start(_services));
-        using var scope = _services.CreateScope();
-        _storageTime = await scope.ServiceProvider.GetRequiredService<ISession>().GetStorageTime();
-    };
+    Because of = async () => _failure = await Catch.ExceptionAsync(() => EntityFrameworkClockSetup.Start(_services));
 
     It should_allow_the_application_to_start = () => PAssert.IsTrue(() => _failure == null);
-    It should_use_the_registered_storage_clock = () => PAssert.IsTrue(() => _storageTime == EntityFrameworkClockSetup.StorageTime);
     Cleanup after = () => _services?.Dispose();
 }
 

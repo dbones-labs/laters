@@ -46,7 +46,7 @@ internal sealed class StorageClockCheck : IHostedService
     public Task StartAsync(CancellationToken cancellationToken)
     {
         using var scope = _provider.CreateScope();
-        //A replacement session owns its clock implementation and its validation; the EF provider is relevant only to ours.
+        //(a session which the application registered instead of ours reads the clock its own way: the provider is not ours to judge)
         if (scope.ServiceProvider.GetRequiredService<Data.ISession>().GetType() != typeof(Session)) return Task.CompletedTask;
         var context = scope.ServiceProvider.GetRequiredService<LatersDbContext>();
         //(the provider name is known from the options: nothing is read from the database)
